@@ -356,9 +356,7 @@ export function sceneToShapes(scene: Scene): { shapes: Shape[]; warnings: string
   const seen = new Set<string>();
   // data-node のラベル ID は箱の ID から生成される。一致する組だけを再結合する。
   const labels = new Map<string, Caption>();
-  const rectangles = new Set(
-    scene.elements.filter((e) => e.type === "rectangle" && !e.groupIds.length).map((e) => e.id),
-  );
+  const rectangles = new Set(scene.elements.filter((e) => e.type === "rectangle").map((e) => e.id));
   for (const e of scene.elements) {
     if (
       e.type === "text" &&

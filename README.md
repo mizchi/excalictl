@@ -25,6 +25,14 @@ just cli lint review.excalidraw --strict
 
 ## 図のパターン
 
+[作図パターン早見表](examples/patterns.ts) は下の8例を1枚にまとめ、用途と編集のヒントを添える。`patterns.excalidraw` を開くと、見出しや説明を含めずに図ごとに選んでコピーできる。
+
+```sh
+just build
+node examples/patterns.ts > patterns.svg
+just cli convert patterns.svg patterns.excalidraw
+```
+
 各画像から SVG 原稿を開ける。たとえば分岐図を Excalidraw で編集するには `just cli convert examples/patterns/decision.svg decision.excalidraw` を実行する。
 
 | [分岐図](examples/patterns/decision.svg)                     | [シーケンス図](examples/patterns/sequence.svg)                |

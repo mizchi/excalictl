@@ -374,3 +374,32 @@ test("非対応の変換、破線や透明度の不正値、塗りを含む複�
   ])
     await expect(editor.convert(svg(body))).rejects.toThrow();
 });
+
+test("図ごとのグループをまとめても通常 SVG に戻したときにラベルが外れない", async () => {
+  const original = await editor.convert(
+    shapesToSvg(
+      ["first", "second"].map((id, i) => ({
+        type: "group",
+        id,
+        children: [
+          {
+            type: "rectangle",
+            id: id + ".box",
+            x: 200 * i,
+            y: 0,
+            width: 120,
+            height: 50,
+            label: { text: id },
+          },
+        ],
+      })),
+    ),
+  );
+  const plain = shapesToSvg(sceneToShapes(JSON.parse(original.json)).shapes);
+  const saved = await editor.convert(plain);
+  for (const id of ["first", "second"]) {
+    const box = id + ".box";
+    expect(saved.elements.find((e) => e.id === box)?.groupIds).toEqual([id]);
+    expect(saved.elements.find((e) => e.id === box + ".label")?.containerId).toBe(box);
+  }
+});
