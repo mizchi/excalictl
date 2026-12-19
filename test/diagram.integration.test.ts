@@ -2,8 +2,14 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { build } from "esbuild";
 import { chromium } from "playwright";
-import { test } from "vite-plus/test";
-import { defineDiagram, openEditor, type Result } from "../src/index.ts";
+import { test, type TestContext } from "vite-plus/test";
+import {
+  defineDiagram,
+  openEditor,
+  sceneToShapes,
+  shapesToSvg,
+  type Result,
+} from "../src/index.ts";
 
 declare const gui: typeof import("./gui.ts");
 
@@ -51,13 +57,7 @@ function arrowTip({ elements }: Result) {
   return arrow.x + end[0];
 }
 
-test("型付き原稿 → Excalidraw GUI → JSON・埋め込み SVG → 型付き原稿の往復で接続と編集を保持する", async (t) => {
-  const diagram = defineDiagram(data);
-  const editor = await openEditor();
-  t.onTestFinished(() => editor.close());
-  const initial = await diagram.convert(editor);
-  verifyDiagram(initial, "Redis", 0);
-  assert.deepEqual(initial.warnings, []);
+async function startGui(t: TestContext) {
   const { outputFiles } = await build({
     entryPoints: [resolve(import.meta.dirname, "gui.ts")],
     bundle: true,
@@ -68,7 +68,7 @@ test("型付き原稿 → Excalidraw GUI → JSON・埋め込み SVG → 型付�
   });
   const browser = await chromium.launch();
   t.onTestFinished(() => browser.close());
-  for (const source of [initial.svg, initial.json]) {
+  return async (source: string) => {
     const page = await browser.newPage();
     await page.route("**/*", (route) =>
       route.request().isNavigationRequest()
@@ -87,6 +87,20 @@ test("型付き原稿 → Excalidraw GUI → JSON・埋め込み SVG → 型付�
     });
     await page.addScriptTag({ content: outputFiles[0].text });
     await page.evaluate((input) => gui.mount(input), source);
+    return page;
+  };
+}
+
+test("型付き原稿 → Excalidraw GUI → JSON・埋め込み SVG → 型付き原稿の往復で接続と編集を保持する", async (t) => {
+  const diagram = defineDiagram(data);
+  const editor = await openEditor();
+  t.onTestFinished(() => editor.close());
+  const initial = await diagram.convert(editor);
+  verifyDiagram(initial, "Redis", 0);
+  assert.deepEqual(initial.warnings, []);
+  const mount = await startGui(t);
+  for (const source of [initial.svg, initial.json]) {
+    const page = await mount(source);
     await page.waitForFunction(() => !!gui.element("cache"));
     const { x, y } = await page.evaluate(() => gui.center("cache"));
     const before = await page.evaluate(() => gui.element("cache")!.x);
@@ -110,21 +124,69 @@ test("型付き原稿 → Excalidraw GUI → JSON・埋め込み SVG → 型付�
     for (const edited of [saved.svg, saved.json]) {
       const actual = await editor.convert(edited, { nativeOnly: true });
       verifyDiagram(actual, "Valkey", 50);
-      assert.ok(Math.abs(arrowTip(actual) - arrowTip(initial) - 50) < 1);
+      assert.equal(arrowTip(actual) - arrowTip(initial), 50);
       const { spec, ops, warnings } = await diagram.sync(editor, edited);
       assert.deepEqual(ops, [
         ["move", "cache", 50, 0],
         ["text", "cache", "Valkey"],
       ]);
-      assert.ok(warnings.some((w) => w.includes("api->cache")));
+      assert.deepEqual(warnings, actual.warnings);
       assert.deepEqual(spec, {
         ...data,
         nodes: { ...data.nodes, cache: { ...data.nodes.cache, x: 455, label: "Valkey" } },
       });
-      verifyDiagram(await defineDiagram(spec).convert(editor), "Valkey", 50);
+      const synced = await defineDiagram(spec).convert(editor);
+      verifyDiagram(synced, "Valkey", 50);
+      assert.equal(arrowTip(synced), arrowTip(actual));
     }
   }
   const changed = JSON.parse(initial.json);
   changed.elements[0].backgroundColor = "#ff0000";
   await assert.rejects(diagram.sync(editor, JSON.stringify(changed)), /backgroundColor/);
+});
+
+test("Excalidraw GUI で曲線を移動し、両方の保存形式から移動後のパスを再生成する", async (t) => {
+  const editor = await openEditor();
+  t.onTestFinished(() => editor.close());
+  const d = "M0 0 Q80 -60 160 0 L160 100 L0 100 Z";
+  const initial = await editor.convert(
+    shapesToSvg([
+      { type: "path", id: "contour", x: 60, y: 80, d, fill: "#a5d8ff" },
+      {
+        type: "freedraw",
+        id: "ink",
+        points: [
+          [380, 100],
+          [410, 150],
+          [450, 90],
+        ],
+        pressures: [0.1, 0.8, 0.4],
+      },
+    ]),
+  );
+  const mount = await startGui(t);
+  const page = await mount(initial.svg);
+  await page.waitForFunction(() => !!gui.element("contour"));
+  const { x, y } = await page.evaluate(() => gui.center("contour"));
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 40, y + 25, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForFunction(() => gui.element("contour")?.x === 100, undefined, { timeout: 4000 });
+  const saved = await page.evaluate(() => gui.save());
+  for (const input of [saved.json, saved.svg]) {
+    const result = await editor.convert(input, { nativeOnly: true });
+    const { shapes } = sceneToShapes(JSON.parse(result.json));
+    assert.deepEqual(
+      shapes.map((s) => s.type),
+      ["path", "freedraw"],
+    );
+    const [path, pen] = shapes;
+    assert.ok(path.type === "path" && pen.type === "freedraw");
+    assert.deepEqual([path.d, path.x, path.y], [d, 100, 105]);
+    assert.deepEqual(pen.pressures, [0.1, 0.8, 0.4]);
+    const again = await editor.convert(shapesToSvg(shapes));
+    assert.deepEqual(again.elements[0].points, initial.elements[0].points);
+    assert.deepEqual([again.elements[0].x, again.elements[0].y], [100, 105]);
+  }
 });

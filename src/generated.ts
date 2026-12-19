@@ -127,6 +127,7 @@ export function icon(
     strokeColor: "transparent",
     status: "saved",
   });
+  drawing.rasterized = true;
   drawing.warnings.push(
     id + ": アイコンを PNG に変換します。内部のパスと拡大時の精度は保持できません",
   );

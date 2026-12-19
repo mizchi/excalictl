@@ -60,3 +60,19 @@ export async function verifyDiagram(editor: Editor, edited: string) {
     restored.insert("api->db", "cache", "Redis"),
   ]);
 }
+
+import { shapesToSvg, sceneToShapes, type Shape, type Scene } from "excalictl";
+export function shapeSource(scene: Scene) {
+  const shapes = [
+    { type: "path", id: "s", d: "M0 0 Q50 50 100 0" },
+  ] as const satisfies readonly Shape[];
+  // @ts-expect-error A path requires its SVG commands.
+  shapesToSvg([{ type: "path", id: "s" }]);
+  // @ts-expect-error Points are coordinate pairs.
+  shapesToSvg([{ type: "line", id: "p", points: [[0, 1, 2]] }]);
+  shapesToSvg([
+    // @ts-expect-error External URLs cannot be supplied as an image href.
+    { type: "image", id: "i", x: 1, y: 2, width: 12, height: 12, href: "https://example.org/" },
+  ]);
+  return shapesToSvg([...sceneToShapes(scene).shapes, ...shapes]);
+}

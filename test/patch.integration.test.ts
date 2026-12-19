@@ -167,6 +167,21 @@ test("CLI は警告時の --strict と既存ファイルを保護し、失敗時
   assert.equal(existsSync(file("out.svg")), false);
   assert.equal(run("patch", "in.svg", "ops.json", "copy.svg").status, 1);
   assert.equal(readFileSync(file("copy.svg"), "utf8"), fancy);
+  const d = "M0 0 Q30 60 90 10";
+  writeFileSync(file("curve.svg"), wrap('<path stroke="#123" fill="none" d="' + d + '"/>'));
+  const plain = run("convert", "curve.svg", "plain.svg", "--plain");
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.equal(JSON.parse(plain.stdout).fidelity, "approximate");
+  assert.match(plain.stderr, /WARN.*編集履歴/);
+  const output = readFileSync(file("plain.svg"), "utf8");
+  assert.ok(output.includes('d="' + d + '"'));
+  assert.ok(!output.includes("payload-start"));
+  const rejected = run("convert", "curve.svg", "denied.svg", "--plain", "--strict");
+  assert.equal(rejected.status, 1);
+  assert.match(rejected.stderr, /--strict/);
+  assert.equal(existsSync(file("denied.svg")), false);
+  assert.equal(run("convert", "curve.svg", "denied.excalidraw", "--plain").status, 1);
+  assert.equal(existsSync(file("denied.excalidraw")), false);
 });
 
 test("相対配置の SVG はそのまま変換でき、compact・シーンとも同じ位置になる", async () => {

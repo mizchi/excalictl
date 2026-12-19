@@ -29,6 +29,7 @@ just cli lint review.excalidraw --strict
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `lint IN` または `validate IN`     | 変換と SDK での読み戻しを行い、文字・両端の接続・画像・警告と ID を JSON で返す                                  |
 | `convert IN OUT`                   | シーン入り SVG か Excalidraw JSON を作る。単純な有向グラフは .mmd / .d2 への書き出しも可能。配置や書式は失われる |
+| `convert IN OUT.svg --plain`       | 埋め込みシーンのない SVG に戻し、再び変換できることを確かめてから保存する                                        |
 | `edit IN OUT --text 'id=文字'`     | 1 行の文字を変更し表示とシーンを再生成する                                                                       |
 | `patch IN OPS.json OUT`            | 通常 SVG は原本の該当箇所を編集し SVG として保存。シーン入り SVG と .excalidraw はシーンを更新して再描画する     |
 | `layout IN OUT.svg`                | 原本の相対配置を解決し、箱と辺の座標を反映する                                                                   |
@@ -37,6 +38,8 @@ just cli lint review.excalidraw --strict
 | `merge BASE LEFT RIGHT OUT`        | 3 つのシーンを属性単位でマージ。競合する変更があれば終了コード 1 で中止する                                      |
 
 通常の警告は標準エラーと出力 JSON の `warnings` に出る。`--strict` は警告が1件でもあれば保存せず終了コード 1 で止まる。変換後の図で警告が消えても、変換前の書式は戻らない。
+
+変換と lint の `fidelity` は今回の処理についての判定。`exact` は対応範囲で警告なし、`approximate` は余白の再計算や図形の近似などの警告あり、`rasterized` は今回 PNG 化した要素あり。ピクセルの一致は検査しない。未対応の入力はエラーで止める。既存の PNG を読み直した場合も画像の ID は `quality.images` に残る。
 
 ### 人が編集した結果を原稿へ戻す
 
@@ -76,6 +79,44 @@ just cli sync patched.svg edited.excalidraw updated.svg
 - 入力・出力と展開後のシーンは各 2 MiB まで。編集対象は500要素、パッチは250操作まで。Excalidraw 0.18.1 で検証した。
 
 ## Node.js API
+
+### 型付きの図形を SVG と Excalidraw の間で往復する
+
+[図形の例](examples/shapes.ts) は曲線、グループ、ひし形、接続した矢印、ラベル付き矩形、筆圧のある線を組み合わせる。
+
+```sh
+just build
+node examples/shapes.ts > drawing.svg
+just cli convert drawing.svg drawing.excalidraw
+just cli convert drawing.excalidraw editable.svg
+just cli convert drawing.excalidraw plain.svg --plain
+```
+
+Excalidraw で続けて編集するなら `drawing.excalidraw` かシーン入りの `editable.svg` を開く。SVG エディタでパスの制御点を触りたいときは `plain.svg` を使う。`--plain` は編集履歴とキャンバス設定を省くため必ず警告が出る。`--strict` と一緒に指定すると保存を中止する。
+
+```ts
+import { openEditor, shapesToSvg, sceneToShapes, type Shape } from "excalictl";
+
+const shapes = [
+  { type: "path", id: "wave", d: "M 0 60 Q 50 0 100 60 T 200 60", stroke: "#087f5b" },
+  { type: "ellipse", id: "dot", x: 220, y: 45, width: 30, height: 30, fill: "#a5d8ff" },
+] as const satisfies readonly Shape[];
+
+const editor = await openEditor();
+try {
+  const result = await editor.convert(shapesToSvg(shapes));
+  const restored = sceneToShapes(JSON.parse(result.json));
+  console.error(...result.warnings, ...restored.warnings);
+  console.log(shapesToSvg(restored.shapes));
+} finally {
+  await editor.close();
+}
+```
+
+- `Shape` は矩形、楕円、ひし形、多角形、折れ線、矢印、パス、手描き線、単一行テキスト、PNG、グループの判別共用体。座標は矩形などの左上と各頂点の絶対位置を指定する。パスの `x` と `y` は `d` に加える平行移動量。色は `#rgb`、`#rrggbb`、`transparent` を使う。
+- 通常 SVG の単一パスは `M L H V Q T C S A Z` とその小文字に対応する。楕円弧のフラグは区切って書く。Excalidraw 上の曲線は折れ線で編集する。矢印を除く曲線の検査済み `d` を `customData.excalictl.d` に保存し、頂点列が一致すれば移動量を加えて復元する。頂点が変わったら警告し、最新の折れ線を出力する。外部ツールがこの属性を削除した場合は曲線に戻せない。
+- 軸に沿ったひし形は `diamond`、それ以外の多角形は閉じた線になる。グループは `data-group`、手描き線は `data-freedraw` と `data-pressures` が残っていれば再編集できる。通常 SVG の手描き線は一定幅で表示する。
+- 通常 SVG への書き出しでは両端の接続と標準の矩形ラベル（`箱のID.label`）を復元する。片端だけの接続、手描きの揺れ、角丸や模様などが失われる場合は警告する。回転、複数行の文字、複合パスなどはこの経路では未対応。線は近似後に各256点、手描き線を含む全体で5000点まで。
 
 ### TypeScript で原稿を書いて Excalidraw で編集する
 
@@ -152,7 +193,7 @@ just mutate
 - `just check` は [Vite+ の `vp check`](https://viteplus.dev/guide/check) で書式、lint、型を検査する。型検査だけなら `just typecheck`（`pnpm run typecheck`）を使う。どちらも Vite+ 同梱の tsrs で、実装と [公開 API の型テスト](test/api.mts) を検査する。
 - `just test` は `vp test run` で単体テストと Chromium・CLI の結合テストを実行する。
 - `just build` は `vp pack` で実装と型宣言を `dist/` に生成する。配布用のアーカイブは `pnpm pack` で作る。チェックアウトから開発中の CLI を試すときは `just cli` を使う。
-- `just mutate` は [mizchi/mutator](https://github.com/mizchi/mutator) と Vite+ を使い、[対象の設定](mutator.config.ts) にある型付き原稿、配置、シーン検査、差分とマージ、Mermaid / D2 への書き出しを検査する。変異の型検査にも tsrs を使う。各変異は [単体テスト](vitest.mutation.ts) に直接読み込ませる。別プロセスの CLI と Chromium 内の SDK・SVG 処理はこのスコアに含まない。
+- `just mutate` は [mizchi/mutator](https://github.com/mizchi/mutator) と Vite+ を使い、[対象の設定](mutator.config.ts) にある型付き原稿、パス解析、図形変換、配置、シーン検査、差分とマージ、Mermaid / D2 への書き出しを検査する。変異の型検査にも tsrs を使う。各変異は [単体テスト](vitest.mutation.ts) に直接読み込ませる。別プロセスの CLI と Chromium 内の SDK・SVG 処理はこのスコアに含まない。
 
 ```sh
 just mutate --include src/layout.ts
@@ -165,6 +206,6 @@ just mutate --since main
 
 [CI](.github/workflows/ci.yml) は PR、`main` への push、手動実行で動く。Vite+ の検査・Chromium を使うテスト・ビルド後の CLI による簡略原稿の検査と並行して、Mutator を実行する。
 
-[GUI テスト](test/diagram.integration.test.ts) は Chromium で Excalidraw を開き、ラベルの改名と箱のドラッグを行う。JSON とシーン入り SVG の読み込み・保存の全 4 通りで、接続、文字、位置、原稿への同期と再変換を確認する。
+[GUI テスト](test/diagram.integration.test.ts) は Chromium で Excalidraw を開き、ラベルの改名と箱のドラッグを行う。曲線の移動後にパスと筆圧を復元するテストもある。JSON とシーン入り SVG の読み込み・保存の全 4 通りで、接続、文字、位置、原稿への同期と再変換を確認する。
 
-PR ではベースコミットとの差分と、変更したテストが対象にするコードを調べる。`main` への push と手動実行では設定済みの 5 モジュールをすべて調べる。未検出の変異は警告として扱う。実行結果の `mutation-report` から HTML と JSON を 14 日間ダウンロードできる。
+PR ではベースコミットとの差分と、変更したテストが対象にするコードを調べる。`main` への push と手動実行では設定済みの 7 モジュールをすべて調べる。未検出の変異は警告として扱う。実行結果の `mutation-report` から HTML と JSON を 14 日間ダウンロードできる。

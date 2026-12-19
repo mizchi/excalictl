@@ -6,6 +6,7 @@ import { check, checkFiles, checkItems, checkScene, decode, maxBytes, validText 
 import { diffScenes, mergeScenes } from "./merge.ts";
 export { diffScenes, mergeScenes };
 export { graphSource } from "./graph.ts";
+export { shapesToSvg, sceneToShapes, type Shape } from "./shapes.ts";
 export { defineDiagram, type DiagramNode, type DiagramSpec } from "./diagram.ts";
 import { validateOps } from "./layout.ts";
 
@@ -30,6 +31,7 @@ export type {
   Direction,
   Editor,
   Element,
+  Fidelity,
   Operation,
   Quality,
   Result,
@@ -46,7 +48,7 @@ function bindingId(value: unknown) {
 export async function openEditor(): Promise<Editor> {
   const { outputFiles } = await build({
     stdin: {
-      contents: `export {convertToExcalidrawElements, exportToSvg, loadFromBlob, newElementWith, serializeAsJSON} from "@excalidraw/excalidraw";
+      contents: `export {convertToExcalidrawElements, restoreElements, exportToSvg, loadFromBlob, newElementWith, serializeAsJSON} from "@excalidraw/excalidraw";
       export * from "./browser";`,
       resolveDir: import.meta.dirname,
     },
@@ -183,6 +185,14 @@ export async function openEditor(): Promise<Editor> {
               e.endBinding?.elementId === item.end?.id,
             item.id + ": 図形または接続が失われました",
           );
+          check(
+            isDeepStrictEqual(item.groupIds ?? [], e.groupIds) &&
+              isDeepStrictEqual(item.customData, e.customData) &&
+              isDeepStrictEqual(item.pressures, e.pressures) &&
+              item.simulatePressure === e.simulatePressure &&
+              JSON.stringify(item.points) === JSON.stringify(e.points),
+            item.id + ": グループ、元の曲線、筆圧または頂点が変化しました",
+          );
           if (item.label && (item.width !== e.width || item.height !== e.height)) {
             warnings.push(item.id + ": ラベルを収めるため箱の寸法が変わりました");
           }
@@ -213,7 +223,12 @@ export async function openEditor(): Promise<Editor> {
         total: elements.length,
         images,
       };
-      return { svg, json, elements, warnings, quality };
+      const fidelity = parsed?.rasterized
+        ? "rasterized"
+        : warnings.length
+          ? "approximate"
+          : "exact";
+      return { svg, json, elements, warnings, quality, fidelity };
     };
     const patch: Editor["patch"] = async (
       source,
@@ -248,11 +263,12 @@ export async function openEditor(): Promise<Editor> {
       });
       const result = await convert(JSON.stringify(scene));
       result.warnings.unshift(...base.warnings, ...warnings);
+      if (result.warnings.length) result.fidelity = "approximate";
       return result;
     };
     const lint: Editor["lint"] = async (source, options) => {
-      const { quality, warnings } = await convert(source, options);
-      return { quality, warnings };
+      const { quality, warnings, fidelity } = await convert(source, options);
+      return { quality, warnings, fidelity };
     };
     const sync: Editor["sync"] = async (source, edited, { profile }: SyncOptions = {}) => {
       check(
