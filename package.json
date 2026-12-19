@@ -1,0 +1,39 @@
+{
+  "name": "excalictl",
+  "version": "0.1.0",
+  "description": "Validate, patch and lay out SVG diagrams and Excalidraw scenes",
+  "license": "MIT",
+  "bin": {
+    "excalictl": "./src/cli.mjs"
+  },
+  "files": [
+    "src",
+    "examples"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.mts",
+      "import": "./src/index.mjs"
+    },
+    "./cli": "./src/cli.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "vp lint src test && vp check --no-fmt --no-lint"
+  },
+  "dependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
+    "esbuild": "0.27.4",
+    "playwright": "1.56.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "vite-plus": "1.8.0"
+  },
+  "engines": {
+    "node": ">=24.11.0"
+  },
+  "packageManager": "pnpm@12.30.1"
+}

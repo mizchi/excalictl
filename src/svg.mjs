@@ -1,0 +1,473 @@
+// Chromium の切り離した XML 文書だけを読む。入力の DOM をページに挿入しない。
+// 戻り値は { payload, preview } または { items: ExcalidrawElementSkeleton[], warnings }。
+export function readSvg(source) {
+  const fail = (message) => {
+    throw new Error(message);
+  };
+  const check = (ok, message) => {
+    if (!ok) fail(message);
+  };
+  const ns = "http://www.w3.org/2000/svg";
+  check(!/<!DOCTYPE|<!ENTITY|<\?(?!xml\s)/i.test(source), "DOCTYPE / ENTITY / PI は扱えません");
+  const doc = new DOMParser().parseFromString(source, "image/svg+xml");
+  const root = doc.documentElement;
+  check(root.localName === "svg" && !doc.querySelector("parsererror"), "SVG XML が不正です");
+  const all = [...doc.querySelectorAll("*")];
+  check(all.length <= 6000, "SVG 要素数の上限超過");
+  const meta = doc.querySelector("metadata");
+  const embedded = !!meta?.innerHTML.trim();
+  const allowed = {
+    svg: "xmlns version viewBox width height",
+    metadata: "",
+    title: "",
+    desc: "",
+    defs: "",
+    g: "data-node",
+    rect: "x y width height rx ry",
+    circle: "cx cy r",
+    ellipse: "cx cy rx ry",
+    line: "x1 x2 y1 y2 data-edge",
+    polyline: "points data-edge",
+    polygon: "points",
+    path: "d data-edge",
+    use: "href x y",
+    marker: "viewBox refX refY markerWidth markerHeight orient markerUnits",
+    text: "x y",
+    ...(embedded && {
+      style: "class",
+      mask: "",
+      symbol: "",
+      image: "href preserveAspectRatio width height",
+      use: "href x y width height",
+    }),
+  };
+  const common =
+    "id transform stroke stroke-width stroke-linecap stroke-linejoin fill font-size font-family text-anchor marker-end".split(
+      " ",
+    );
+  if (embedded)
+    common.push(
+      "fill-rule",
+      "opacity",
+      "stroke-opacity",
+      "fill-opacity",
+      "stroke-dasharray",
+      "stroke-dashoffset",
+    );
+  const ids = new Map();
+  const at = (el) =>
+    el.id ||
+    el.getAttribute("data-node") ||
+    el.getAttribute("data-edge") ||
+    el.localName + "[" + all.indexOf(el) + "]";
+  const num = (value, what) => {
+    const n = Number(value);
+    check(
+      /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(value) &&
+        Number.isFinite(n) &&
+        Math.abs(n) <= 50000,
+      what + ": 数値が範囲外です",
+    );
+    return n;
+  };
+  const numbers = (s, what) =>
+    s
+      .trim()
+      .split(/[ ,\s]+/)
+      .map((v) => num(v, what));
+  for (const el of all) {
+    const tag = el.localName;
+    check(
+      el.namespaceURI === ns && !el.prefix && Object.hasOwn(allowed, tag),
+      "未対応の要素 <" + el.tagName + ">",
+    );
+    check(tag !== "svg" || el === root, "入れ子の svg は未対応です");
+    if (tag === "metadata")
+      check(el === meta && el.parentNode === root && !el.childElementCount, "metadata が不正です");
+    if (tag === "style")
+      check(
+        el.parentNode.localName === "defs" && !el.textContent.trim(),
+        "CSS は未対応です。フォントを埋め込まず出力してください",
+      );
+    if (!["text", "title", "desc", "metadata", "style"].includes(tag)) {
+      check(
+        ![...el.childNodes].some((n) => [3, 4].includes(n.nodeType) && n.textContent.trim()),
+        at(el) + ": 不明な文字列",
+      );
+    }
+    if (!["svg", "g", "defs", "marker", "mask", "symbol"].includes(tag))
+      check(!el.childElementCount, at(el) + ": 子要素は未対応です");
+    if (el.hasAttribute("id")) {
+      check(/^[\w.-]{1,120}$/.test(el.id) && !ids.has(el.id), "id が不正または重複: " + el.id);
+      ids.set(el.id, el);
+    }
+    for (const { name, value } of el.attributes) {
+      const what = at(el) + " @" + name;
+      const sdkText =
+        embedded && tag === "text" && ["style", "direction", "dominant-baseline"].includes(name);
+      check(
+        allowed[tag].split(" ").includes(name) || common.includes(name) || sdkText,
+        what + " は許可されていません",
+      );
+      if (name === "style") check(/^white-space:\s*pre;?$/.test(value), what);
+      if (name === "href")
+        check(
+          tag === "image"
+            ? /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(value)
+            : /^#[\w.-]+$/.test(value),
+          what + ": 外部参照は未対応です",
+        );
+      if (name === "marker-end")
+        check(/^url\(#[\w.-]+\)$/.test(value), what + ": ローカル参照のみ");
+      if (["fill", "stroke"].includes(name))
+        check(
+          (/^(?:#[\da-f]{3}|#[\da-f]{6}|[a-z]+)$/i.test(value) &&
+            CSS.supports("color", value) &&
+            !/^(?:inherit|currentcolor|initial|unset|revert)$/i.test(value)) ||
+            value === "none",
+          what + ": 未対応の色",
+        );
+      if (name === "transform")
+        check(
+          embedded ? /^[\d ,.()e+\-a-z]+$/i.test(value) : /^translate\([^()]+\)$/.test(value),
+          what + ": translate のみ対応",
+        );
+      if (name === "font-family") check(/^[\w\s,'"\u0080-\uffff-]{1,200}$/.test(value), what);
+      if (name === "text-anchor") check(["start", "middle", "end"].includes(value), what);
+      if (name === "viewBox") {
+        const box = numbers(value, what);
+        check(box.length === 4 && box[2] > 0 && box[3] > 0, what);
+      }
+    }
+  }
+
+  if (embedded) {
+    const payload = meta.innerHTML
+      .trim()
+      .match(
+        /^<!-- payload-type:application\/vnd\.excalidraw\+json -->\s*<!-- payload-version:2 -->\s*<!-- payload-start -->\s*([a-zA-Z0-9+/]+=*)\s*<!-- payload-end -->$/,
+      );
+    check(payload, "metadata payload が不正または未対応です");
+    meta.remove();
+    return { payload: payload[1], preview: root.outerHTML };
+  }
+  check(!source.includes("payload-start"), "payload が metadata 内にありません");
+  check(all.length <= 1000, "SVG 要素数の上限超過");
+  const warnings = [];
+  const warn = (el, msg) => warnings.push(at(el) + ": " + msg);
+  const items = [];
+  const names = new Set();
+  const length = (el, key, fallback = 0) =>
+    num((el.getAttribute(key) ?? String(fallback)).replace(/px$/, ""), at(el) + " @" + key);
+  const shift = (el) => {
+    if (!el.hasAttribute("transform")) return [0, 0];
+    const p = numbers(el.getAttribute("transform").slice(10, -1), at(el));
+    check(p.length <= 2, at(el) + ": translate");
+    return [p[0], p[1] ?? 0];
+  };
+  const color = (s) => {
+    if (s === "none" || s === "transparent") return "transparent";
+    const ctx = document.createElement("canvas").getContext("2d");
+    ctx.fillStyle = s;
+    return ctx.fillStyle;
+  };
+  const view = root.getAttribute("viewBox");
+  if (view || root.hasAttribute("width") || root.hasAttribute("height"))
+    warn(root, "viewBox と余白は図形の範囲から再計算します");
+  const add = (el, obj) => {
+    check(!names.has(obj.id), at(el) + ": 要素 ID の重複");
+    names.add(obj.id);
+    items.push(obj);
+  };
+  const walk = (el, dx, dy, depth, container) => {
+    check(depth <= 32, "SVG の入れ子が深すぎます");
+    const tag = el.localName;
+    const attr = (k) => el.getAttribute(k);
+    const style = (k, fallback) => el.closest("[" + k + "]")?.getAttribute(k) ?? fallback;
+    const [tx, ty] = shift(el);
+    const x = dx + tx,
+      y = dy + ty;
+    if (tag === "defs") {
+      if (el.childElementCount) warn(el, "参照した定義を図形に展開します。定義自体は保持しません");
+      return;
+    }
+    if (tag === "metadata") return;
+    if (tag === "title" || tag === "desc") {
+      warn(el, "説明文はシーンに含まれません");
+      return;
+    }
+    if (el.hasAttribute("stroke-linejoin") || el.hasAttribute("stroke-linecap"))
+      warn(el, "線端と角は Excalidraw の形状になります");
+    if (tag === "svg" || (tag === "g" && !attr("data-node"))) {
+      if (tag === "g") warn(el, "グループを展開し、位置と色を各要素に移します");
+      for (const child of el.children) walk(child, x, y, depth + 1);
+      return;
+    }
+    const id = container?.id || attr("data-node") || el.id || "svg-" + all.indexOf(el);
+    const strokeColor = color(style("stroke", "none"));
+    const backgroundColor = color(style("fill", "black"));
+    const width = num(style("stroke-width", "1").replace(/px$/, ""), at(el) + " stroke-width");
+    const fontSize = num(style("font-size", "16").replace(/px$/, ""), at(el) + " font-size");
+    const commonShape = {
+      id,
+      strokeColor,
+      strokeWidth: width,
+      backgroundColor,
+      fillStyle: "solid",
+      roughness: 0,
+      seed: all.indexOf(el) + 1,
+    };
+    if (tag === "g") {
+      const [shape, text] = el.children;
+      check(
+        el.children.length === 2 &&
+          ["rect", "use"].includes(shape.localName) &&
+          text.localName === "text",
+        id + ": data-node は rect または use と text の組のみ",
+      );
+      const label = {
+        text: text.textContent,
+        fontSize: length(text, "font-size", fontSize),
+        fontFamily: 2,
+        strokeColor: color(text.getAttribute("fill") ?? style("fill", "black")),
+      };
+      if (shape.localName === "rect") {
+        warn(el, "箱と文字をまとめ、ID、フォント、文字の位置を中央ラベルに合わせます");
+        walk(shape, x, y, depth + 1, { id, label });
+        return;
+      }
+      // 手描きの箱の定義は、塗りの四辺と重ね描きした輪郭の組に限る。
+      const def = ids.get(shape.getAttribute("href")?.slice(1));
+      check(
+        def?.parentNode.localName === "defs" && def.localName === "g" && def.children.length === 2,
+        id + ": 箱の定義が不正です",
+      );
+      const [fill, outline] = def.children;
+      const d = fill.getAttribute("d") || "";
+      check(
+        fill.localName === "path" &&
+          outline.localName === "path" &&
+          /^M[\d .,-]+(?:L[\d .,-]+){3}Z$/i.test(d),
+        id + ": 箱の輪郭が未対応です",
+      );
+      const [bx, by] = shift(def);
+      const w = -2 * bx,
+        h = -2 * (by + fontSize * 0.3);
+      const corners = numbers(d.slice(1, -1).replaceAll("L", " "), id);
+      check(
+        corners.length === 8 &&
+          corners.every((n, i) => Math.abs(n - [0, 0, w, 0, w, h, 0, h][i]) <= 2),
+        id + ": 中央揃えの箱を指定してください",
+      );
+      warn(el, def.id + " の二重線、フォント、位置を標準の長方形と中央ラベルで近似します");
+      add(el, {
+        ...commonShape,
+        type: "rectangle",
+        x: x + bx,
+        y: y + by,
+        width: w,
+        height: h,
+        backgroundColor: color(shape.getAttribute("fill") || "none"),
+        strokeColor: color(outline.getAttribute("stroke") || "black"),
+        strokeWidth: length(outline, "stroke-width", 2),
+        roughness: 1,
+        label,
+      });
+      return;
+    }
+    if (tag === "use") {
+      const ref = ids.get(attr("href")?.slice(1));
+      check(
+        ref?.localName === "g" &&
+          ref.parentNode === root &&
+          ref.children.length &&
+          [...ref.children].every((p) => p.localName === "path" && p.hasAttribute("data-edge")) &&
+          !attr("transform") &&
+          Math.abs(length(el, "x")) <= 1 &&
+          Math.abs(length(el, "y")) <= 1,
+        at(el) + ": 未対応の use",
+      );
+      warn(el, ref.id + " の重ね描きを 1 本に統合します");
+      return;
+    }
+    if (tag === "rect") {
+      if (
+        !container &&
+        attr("width") === "100%" &&
+        attr("height") === "100%" &&
+        backgroundColor === "#ffffff" &&
+        !x &&
+        !y &&
+        !length(el, "x") &&
+        !length(el, "y") &&
+        strokeColor === "transparent"
+      ) {
+        warn(el, "白い背景をキャンバスに統合します");
+        return;
+      }
+      if (attr("rx") || attr("ry")) warn(el, "rx / ry の角丸を標準の丸みに近似します");
+      add(el, {
+        ...commonShape,
+        ...container,
+        type: "rectangle",
+        x: x + length(el, "x"),
+        y: y + length(el, "y"),
+        width: length(el, "width"),
+        height: length(el, "height"),
+        roundness: attr("rx") || attr("ry") ? { type: 3 } : null,
+      });
+      return;
+    }
+    if (tag === "ellipse" || tag === "circle") {
+      const rx = length(el, tag === "circle" ? "r" : "rx"),
+        ry = length(el, tag === "circle" ? "r" : "ry");
+      add(el, {
+        ...commonShape,
+        type: "ellipse",
+        x: x + length(el, "cx") - rx,
+        y: y + length(el, "cy") - ry,
+        width: 2 * rx,
+        height: 2 * ry,
+      });
+      return;
+    }
+    if (tag === "text") {
+      const anchor = style("text-anchor", "start");
+      const text = el.textContent;
+      check(text.trim() && !/[\r\n]/.test(text), at(el) + ": 単一行の text のみ");
+      warn(
+        el,
+        "フォントとベースラインを Helvetica 系に合わせます" +
+          (strokeColor !== "transparent" ? "。文字の縁取りは失われます" : ""),
+      );
+      // SDK が textAlign から左端を計算するため、x はアンカーのまま渡す。
+      add(el, {
+        type: "text",
+        id,
+        text,
+        x: x + length(el, "x"),
+        y: y + length(el, "y") - 0.85 * fontSize,
+        fontSize,
+        fontFamily: 2,
+        strokeColor: backgroundColor,
+        textAlign: { start: "left", middle: "center", end: "right" }[anchor],
+      });
+      return;
+    }
+
+    let pts;
+    if (tag === "line")
+      pts = [
+        [length(el, "x1"), length(el, "y1")],
+        [length(el, "x2"), length(el, "y2")],
+      ];
+    else if (tag === "polyline" || tag === "polygon") {
+      const coords = numbers(attr("points") || "", at(el));
+      check(coords.length >= 4 && coords.length % 2 === 0, at(el) + ": points が不正です");
+      pts = Array.from({ length: coords.length / 2 }, (_, i) => coords.slice(i * 2, i * 2 + 2));
+      if (tag === "polygon") pts.push(pts[0]);
+    } else if (tag === "path") {
+      // 単一の折れ線と二次・三次ベジェ。頂点を保ち、曲線は折れ線にする。
+      const d = (attr("d") || "").trim();
+      const parts = d.match(/[MLHVQCZmlhvqcz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) ?? [];
+      check(
+        parts.join("") === d.replace(/[\s,]/g, "") && /^[Mm]/.test(d) && !/[Mm]/.test(d.slice(1)),
+        at(el) + ": 単一の M L H V Q C Z パスのみ",
+      );
+      pts = [];
+      let i = 0,
+        cmd;
+      while (i < parts.length) {
+        if (/^[a-z]$/i.test(parts[i])) cmd = parts[i++];
+        const c = cmd.toUpperCase();
+        const [a, b] = pts.at(-1) ?? [0, 0];
+        const relative = c !== cmd;
+        const read = () => num(parts[i++], at(el) + " d");
+        const point = () => [read() + (relative ? a : 0), read() + (relative ? b : 0)];
+        if (c === "Z") {
+          check(i === parts.length, at(el) + ": Z は末尾のみ");
+          pts.push(pts[0]);
+        } else if (c === "H") pts.push([read() + (relative ? a : 0), b]);
+        else if (c === "V") pts.push([a, read() + (relative ? b : 0)]);
+        else if (c === "Q" || c === "C") {
+          const curve = [[a, b], point(), point()];
+          if (c === "C") curve.push(point());
+          // ほぼ直線のときは終端の短い線分で矢尻が縮まないようにする。
+          const [u, v] = curve.at(-1);
+          const len = Math.hypot(u - a, v - b);
+          const flat =
+            len > 0 &&
+            curve
+              .slice(1, -1)
+              .every(
+                ([x, y]) =>
+                  Math.abs((x - a) * (v - b) - (y - b) * (u - a)) <= 2 * len &&
+                  Math.hypot(x - a, y - b) <= len &&
+                  Math.hypot(x - u, y - v) <= len,
+              );
+          const steps = flat ? 1 : 8;
+          for (let k = 1; k <= steps; k++) {
+            const t = k / steps;
+            let p = curve;
+            while (p.length > 1)
+              p = p
+                .slice(1)
+                .map(([u, v], j) => [p[j][0] * (1 - t) + u * t, p[j][1] * (1 - t) + v * t]);
+            pts.push(p[0]);
+          }
+        } else pts.push(point());
+        check(pts.length <= 256, at(el) + ": 頂点数の上限超過");
+      }
+      if (/[QC]/i.test(d)) warn(el, "曲線を折れ線で近似します");
+    } else fail(at(el) + ": 変換できません");
+    check(pts.length >= 2, at(el) + ": 線の点が不足しています");
+    const marker = style("marker-end", "");
+    const edge = attr("data-edge");
+    if (marker) {
+      const def = ids.get(marker.slice(5, -1));
+      check(
+        def?.localName === "marker" &&
+          def.parentNode.localName === "defs" &&
+          def.children.length === 1 &&
+          def.firstElementChild.localName === "path",
+        at(el) + ": marker が不正です",
+      );
+      warn(el, "marker " + def.id + " を標準の矢尻に置き換えます");
+    }
+    const [u, v] = pts[0];
+    let closed = pts.at(-1)[0] === u && pts.at(-1)[1] === v;
+    if (strokeColor === "transparent") {
+      check(
+        pts.length > 2 && backgroundColor !== "transparent" && !marker && !edge,
+        at(el) + ": 不可視の線",
+      );
+      if (!closed) {
+        pts.push(pts[0]);
+        closed = true;
+        warn(el, "塗りを残すため始点と終点を閉じます");
+      }
+    }
+    if (!closed && pts.length > 2 && backgroundColor !== "transparent")
+      warn(el, "閉じていない線の塗りを省略します");
+    if (closed && backgroundColor !== "transparent") warn(el, "塗りの規則は evenodd になります");
+    if (marker && !edge) warn(el, "data-edge がないため矢印は箱に追従しません");
+    const line = {
+      ...commonShape,
+      type: marker || edge ? "arrow" : "line",
+      backgroundColor: closed ? backgroundColor : "transparent",
+      x: x + u,
+      y: y + v,
+      points: pts.map(([a, b]) => [a - u, b - v]),
+    };
+    if (edge) {
+      const pair = edge.split("->");
+      check(pair.length === 2 && marker, at(el) + ": data-edge と marker-end が必要です");
+      line.id = edge;
+      line.start = { id: pair[0] };
+      line.end = { id: pair[1] };
+    }
+    add(el, line);
+  };
+  walk(root, 0, 0, 0);
+  return { items, warnings };
+}

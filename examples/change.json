@@ -1,0 +1,5 @@
+[
+  ["move", "api", 40, 0],
+  ["text", "db", "PostgreSQL"],
+  ["insert", "api->db", "cache", "Redis"]
+]

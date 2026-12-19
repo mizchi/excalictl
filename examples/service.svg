@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 816 256" font-family="Helvetica, sans-serif" font-size="18" text-anchor="middle" fill="#182f49">
+  <title>注文の処理と記録</title>
+  <defs>
+    <marker id="tip" orient="auto" markerWidth="10" markerHeight="10" refX="9" refY="5">
+      <path d="M1 1L9 5L1 9" stroke="#182f49" fill="none"/>
+    </marker>
+  </defs>
+  <!-- 手動配置の箱 -->
+  <g data-node="api" transform="translate(40 36)"><rect width="168" height="56" fill="#b9e0ff" stroke="#182f49"/><text x="84" y="34">注文 API</text></g>
+  <g data-node="db" transform="translate(608 36)"><rect width="168" height="56" fill="#a9ebce" stroke="#182f49"/><text x="84" y="34">DB</text></g>
+  <!-- API の下に追従する箱 -->
+  <g data-node="log" data-below="api" data-gap="72" transform="translate(40 164)"><rect width="168" height="56" fill="#ffec99" stroke="#182f49"/><text x="84" y="34">監査ログ</text></g>
+  <path data-edge="api->db" stroke="#182f49" marker-end="url(#tip)" d="M214 64L602 64"/>
+  <path data-edge="api->log" stroke="#182f49" marker-end="url(#tip)" d="M124 98L124 158"/>
+</svg>

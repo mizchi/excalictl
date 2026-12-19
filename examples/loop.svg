@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="470" height="452" viewBox="0 0 470 452" font-family="Helvetica, sans-serif" font-size="20" text-anchor="middle" fill="#1e1e1e">
+  <title>テストとレビューで変更を確かめる</title>
+  <defs>
+    <g id="loop-box" transform="translate(-84 -34)">
+      <path d="M1 1L169 0L168 56L0 57Z"/>
+      <path fill="none" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round"
+        d="M0 0C35 1 69 1 168 0C168 21 167 43 168 56C122 56 77 53 0 56C-1 36 1 17 0 0
+           M0 0C57 0 115 -2 168 0C169 15 168 30 168 56C105 54 43 55 0 56C0 42 1 28 0 0"/>
+    </g>
+    <marker id="loop-tip" orient="auto" markerWidth="12" markerHeight="10" refX="11" refY="5">
+      <path d="M1 1Q6 3.5 11 5Q5 7 1 9" stroke="#1e1e1e" stroke-linecap="round" fill="none"/>
+    </marker>
+  </defs>
+  <rect width="100%" height="100%" fill="white"/>
+  <g data-node="start" transform="translate(100 50)"><use href="#loop-box" fill="#f1f3f5"/><text>変更を書く</text></g>
+  <g data-node="test" transform="translate(100 166)"><use href="#loop-box" fill="#a5d8ff"/><text>テストを回す</text></g>
+  <g data-node="review" transform="translate(100 298)"><use href="#loop-box" fill="#a5d8ff"/><text>レビュー</text></g>
+  <g data-node="merge" transform="translate(100 414)"><use href="#loop-box" fill="#b2f2bb"/><text>マージ</text></g>
+  <g data-node="fix" transform="translate(370 232)"><use href="#loop-box" fill="#ffec99"/><text>直す</text></g>
+  <g id="loop-arrows" fill="none" stroke="#1e1e1e" stroke-width="1.8" stroke-linecap="round" marker-end="url(#loop-tip)">
+    <path data-edge="start->test" d="M100 78q1 22 0 48"/>
+    <path data-edge="test->review" d="M100 194q2 32 0 64"/>
+    <path data-edge="test->fix" d="M190 160q48 26 90 52"/>
+    <path data-edge="review->fix" d="M190 292q41 -22 90 -52"/>
+    <path data-edge="review->merge" d="M100 326q-1 24 0 48"/>
+    <path data-edge="fix->test" d="M370 192Q369 150 370 102Q270 101 150 102V126"/>
+  </g>
+  <use href="#loop-arrows" x=".45" y=".4"/>
+  <g font-size="18">
+    <text x="136" y="231">通る</text>
+    <text x="246" y="154">落ちる</text>
+    <text x="246" y="308">指摘</text>
+    <text x="136" y="355">承認</text>
+    <text x="300" y="88">もう一度</text>
+  </g>
+</svg>
