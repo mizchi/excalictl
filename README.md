@@ -113,3 +113,9 @@ just mutate --since main
 ```
 
 最初のコマンドは配置だけを対象にする。次のコマンドは `main` との差分に絞る。結果は `.mutator/report/index.html` と `.mutator/report/mutation.json` に保存される。`Survived` は変異を検出できなかった箇所、`NoCoverage` はテストで実行されなかった箇所を示す。型検査で不成立になった `CompileError` はスコアの分母に含まれない。
+
+### GitHub Actions
+
+[CI](.github/workflows/ci.yml) は PR、`main` への push、手動実行で動く。Vite+ の検査・Chromium を使うテスト・ビルド後の CLI による簡略原稿の検査と並行して、Mutator を実行する。
+
+PR ではベースコミットとの差分と、変更したテストが対象にするコードを調べる。`main` への push と手動実行では設定済みの 4 モジュールをすべて調べる。未検出の変異は警告として扱う。実行結果の `mutation-report` から HTML と JSON を 14 日間ダウンロードできる。
