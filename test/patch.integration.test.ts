@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync, existsSync, mkdtempSync, rmSync } from "no
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { openEditor } from "../src/index.ts";
+import { defineDiagram, openEditor } from "../src/index.ts";
 
 const root = resolve(import.meta.dirname, "..");
 const sample = (name: string) => readFileSync(resolve(root, "examples", name), "utf8");
@@ -214,4 +214,18 @@ test("原本と編集後のシーンを照合し、改名と移動だけを原�
   const changed = JSON.parse(revised.json);
   changed.elements[0].backgroundColor = "#ffc";
   await assert.rejects(editor.sync(raw, JSON.stringify(changed)), /backgroundColor/);
+});
+
+test("同じ定義を共有する箱を別々に編集でき、元の定義を変更しない", async () => {
+  const shared = { label: "初期", x: 100, y: 100 };
+  const d = defineDiagram({ nodes: { a: shared, b: shared }, edges: [] });
+  shared.label = "後からの変更";
+  const initial = await d.convert(editor);
+  const changed = await patch(initial.json, [d.move("a", 220, 30), d.text("a", "A < B & C")]);
+  const { spec } = await d.sync(editor, changed.svg);
+  assert.deepEqual(spec.nodes.a, { label: "A < B & C", x: 320, y: 130 });
+  assert.deepEqual(spec.nodes.b, { label: "初期", x: 100, y: 100 });
+  assert.equal(shared.label, "後からの変更");
+  const back = await defineDiagram(spec).convert(editor);
+  assert.equal(back.elements.find((e) => e.id === "a.label")?.text, "A < B & C");
 });

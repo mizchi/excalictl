@@ -39,6 +39,8 @@
   "devDependencies": {
     "@mizchi/mutator": "0.5.9",
     "@types/node": "24.19.5",
+    "@types/react": "18.3.33",
+    "@types/react-dom": "18.3.7",
     "vite-plus": "1.8.0"
   },
   "engines": {

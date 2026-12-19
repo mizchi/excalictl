@@ -1,4 +1,4 @@
-import { openEditor, type Editor, type Operation } from "excalictl";
+import { defineDiagram, openEditor, type Editor, type Operation } from "excalictl";
 
 // @ts-expect-error A move requires both offsets.
 export const invalidMove: Operation = ["move", "api", 40];
@@ -28,4 +28,35 @@ export async function verifyOptions(editor: Editor) {
   const result = await editor.patch("<svg/>", []);
   // @ts-expect-error Source-preserving patches return boxes instead of elements.
   return result.elements;
+}
+
+export async function verifyDiagram(editor: Editor, edited: string) {
+  const nodes = {
+    api: { label: "API", x: 100, y: 60 },
+    db: { label: "DB", x: 500, y: 60 },
+  };
+  const diagram = defineDiagram({ nodes, edges: [["api", "db"]] });
+  // @ts-expect-error Unknown endpoint.
+  defineDiagram({ nodes, edges: [["api", "bd"]] });
+  // @ts-expect-error Unknown node.
+  diagram.move("aip", 10, 0);
+  // @ts-expect-error The reverse edge was never declared.
+  diagram.insert("db->api", "cache", "Redis");
+  // @ts-expect-error Target must exist.
+  diagram.add("log", "Log", "below", "missing", 40);
+  // @ts-expect-error Empty edge list.
+  defineDiagram({ nodes, edges: [] }).insert("api->db", "cache", "Redis");
+
+  const { spec } = await diagram.sync(editor, edited);
+  const restored = defineDiagram(spec);
+  // @ts-expect-error GUI edits do not widen the node IDs.
+  restored.text("unknown", "DB");
+  // @ts-expect-error GUI edits do not widen the edge IDs.
+  restored.insert("db->api", "cache", "Redis");
+  const { json } = await restored.convert(editor);
+  return editor.patch(json, [
+    restored.move("api", 10, 0),
+    restored.text("db", "SQL"),
+    restored.insert("api->db", "cache", "Redis"),
+  ]);
 }

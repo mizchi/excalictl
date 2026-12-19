@@ -34,10 +34,15 @@ jobs:
       - name: Check formatting, lint and types with Vite+ and tsrs
         run: pnpm run check
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm test
+      - name: Run unit, CLI and Excalidraw GUI round-trip tests
+        run: pnpm test
       - run: pnpm run build
       - name: Validate a diagram with the built CLI
         run: node dist/cli.js lint examples/loop.compact.svg --profile compact --strict
+      - name: Round-trip the TypeScript example through the built library
+        run: |
+          node examples/diagram.ts > "$RUNNER_TEMP/diagram.excalidraw"
+          node examples/diagram.ts "$RUNNER_TEMP/diagram.excalidraw"
 
   mutation:
     name: Mutation testing

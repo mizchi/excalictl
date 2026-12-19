@@ -6,6 +6,7 @@ import { check, checkFiles, checkItems, checkScene, decode, maxBytes, validText 
 import { diffScenes, mergeScenes } from "./merge.ts";
 export { diffScenes, mergeScenes };
 export { graphSource } from "./graph.ts";
+export { defineDiagram, type DiagramNode, type DiagramSpec } from "./diagram.ts";
 import { validateOps } from "./layout.ts";
 
 import type {

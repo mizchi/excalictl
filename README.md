@@ -77,6 +77,51 @@ just cli sync patched.svg edited.excalidraw updated.svg
 
 ## Node.js API
 
+### TypeScript で原稿を書いて Excalidraw で編集する
+
+`defineDiagram` は箱の ID と有向辺を定義から推論する。たとえば下の定義では `move` の対象は `"api"` と `"db"`、`insert` で分割できる辺は `"api->db"` だけになる。
+
+無効な ID や方向は型検査で分かる。JSON などから動的に渡したデータは実行時にも検査し、未対応の属性、存在しない接続先、重複した辺などを拒否する。
+
+```ts
+import { defineDiagram, openEditor } from "excalictl";
+
+const diagram = defineDiagram({
+  nodes: {
+    api: { label: "注文 API", x: 140, y: 60, fill: "#a5d8ff" },
+    db: { label: "DB", x: 670, y: 60 },
+  },
+  edges: [["api", "db"]],
+});
+
+const editor = await openEditor();
+try {
+  const { json, svg, warnings } = await diagram.convert(editor);
+  console.log(warnings);
+  const edited = await editor.patch(json, [diagram.move("db", 50, 0), diagram.text("db", "SQL")]);
+  const back = await diagram.sync(editor, edited.svg);
+  console.log(back.spec.nodes.db, back.warnings);
+  const next = defineDiagram(back.spec);
+  console.log(next.insert("api->db", "cache", "Redis"));
+} finally {
+  await editor.close();
+}
+```
+
+- 各箱は 168 × 56 で、`x` と `y` は中心座標。任意の `fill` には 3 桁または 6 桁の 16 進色か `transparent` を使う。
+- **Excalidraw で開くのは `convert` が返す `json`（.excalidraw）か `svg`（シーン入り SVG）**。`diagram.compactSvg` は `--profile compact` 用の原稿。
+- `move`、`text`、`insert`、`add`、`place` はそれぞれ 1 件の `Operation` を作る。補完候補は定義時点の ID で、操作を作っても原稿は変わらない。
+- `sync` は元の図と編集後のシーンを照合し、矩形の移動と改名を反映した新しい `spec`、適用した `ops`、警告を返す。元の TypeScript ファイルは書き換えない。矢印の経路を再計算するときは警告し、色変更や箱の追加・削除など同期できない編集があれば中止する。その場合は編集後のシーンを保持する。
+
+[サンプル](examples/diagram.ts) は `just build` 後に次のように使う。最初のファイルを Excalidraw で開き、移動と改名を試して `edited.excalidraw` として保存する。2 行目で更新した定義を JSON に取り出せる。警告は標準エラーに出る。
+
+```sh
+node examples/diagram.ts > diagram.excalidraw
+node examples/diagram.ts edited.excalidraw > updated.json
+```
+
+### 既存の SVG に操作を適用する
+
 ```ts
 import { readFileSync } from "node:fs";
 import { openEditor, type Operation } from "excalictl";
@@ -107,7 +152,7 @@ just mutate
 - `just check` は [Vite+ の `vp check`](https://viteplus.dev/guide/check) で書式、lint、型を検査する。型検査だけなら `just typecheck`（`pnpm run typecheck`）を使う。どちらも Vite+ 同梱の tsrs で、実装と [公開 API の型テスト](test/api.mts) を検査する。
 - `just test` は `vp test run` で単体テストと Chromium・CLI の結合テストを実行する。
 - `just build` は `vp pack` で実装と型宣言を `dist/` に生成する。配布用のアーカイブは `pnpm pack` で作る。チェックアウトから開発中の CLI を試すときは `just cli` を使う。
-- `just mutate` は [mizchi/mutator](https://github.com/mizchi/mutator) と Vite+ を使い、[対象の設定](mutator.config.ts) にある配置、シーン検査、差分とマージ、Mermaid / D2 への書き出しを検査する。変異の型検査にも tsrs を使う。各変異は [単体テスト](vitest.mutation.ts) に直接読み込ませる。別プロセスの CLI と Chromium 内の SDK・SVG 処理はこのスコアに含まない。
+- `just mutate` は [mizchi/mutator](https://github.com/mizchi/mutator) と Vite+ を使い、[対象の設定](mutator.config.ts) にある型付き原稿、配置、シーン検査、差分とマージ、Mermaid / D2 への書き出しを検査する。変異の型検査にも tsrs を使う。各変異は [単体テスト](vitest.mutation.ts) に直接読み込ませる。別プロセスの CLI と Chromium 内の SDK・SVG 処理はこのスコアに含まない。
 
 ```sh
 just mutate --include src/layout.ts
@@ -120,4 +165,6 @@ just mutate --since main
 
 [CI](.github/workflows/ci.yml) は PR、`main` への push、手動実行で動く。Vite+ の検査・Chromium を使うテスト・ビルド後の CLI による簡略原稿の検査と並行して、Mutator を実行する。
 
-PR ではベースコミットとの差分と、変更したテストが対象にするコードを調べる。`main` への push と手動実行では設定済みの 4 モジュールをすべて調べる。未検出の変異は警告として扱う。実行結果の `mutation-report` から HTML と JSON を 14 日間ダウンロードできる。
+[GUI テスト](test/diagram.integration.test.ts) は Chromium で Excalidraw を開き、ラベルの改名と箱のドラッグを行う。JSON とシーン入り SVG の読み込み・保存の全 4 通りで、接続、文字、位置、原稿への同期と再変換を確認する。
+
+PR ではベースコミットとの差分と、変更したテストが対象にするコードを調べる。`main` への push と手動実行では設定済みの 5 モジュールをすべて調べる。未検出の変異は警告として扱う。実行結果の `mutation-report` から HTML と JSON を 14 日間ダウンロードできる。

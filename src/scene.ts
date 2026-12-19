@@ -302,3 +302,5 @@ export function checkItems(items: unknown, native = false) {
     }
   }
 }
+
+export { color as isColor, keys as checkKeys };
