@@ -1,5 +1,6 @@
 import type { SceneSdk, Scene, Rename, Item, Element } from "./types.ts";
 import { createElements, requireValue as check } from "./drawing.ts";
+import { normalizeBindings } from "./bindings.ts";
 import { rename } from "./patch-scene.ts";
 
 export { parseProfile } from "./profiles.ts";
@@ -32,43 +33,9 @@ export async function render({
   }
   const appState = { viewBackgroundColor: "#ffffff", ...scene?.appState };
   check(scene || items, "シーンまたは図形が必要です");
-  let elements = scene?.elements ?? createElements(items!, sdk);
-  const adjustments = [];
-  if (!scene) {
-    const groupedLabels = new Map<string, Element>();
-    // SDK がラベルに割り当てた乱数 ID を初回のみ安定化する。既存シーンの ID は保存する。
-    for (const e of elements) {
-      for (const ref of [e.startBinding, e.endBinding]) {
-        if (
-          ref &&
-          Math.abs(ref.focus) > 1 &&
-          elements.find((b) => b.id === ref.elementId)?.type === "diamond"
-        ) {
-          ref.focus = Math.sign(ref.focus);
-          adjustments.push(e.id + ": ひし形上の接続位置を編集可能な範囲に補正します");
-        }
-      }
-      if (e.type !== "text" || !e.containerId) continue;
-      const box = elements.find((b) => b.id === e.containerId);
-      const binding = box?.boundElements?.find((b) => b.id === e.id);
-      check(box && binding, e.id + ": ラベルの接続がありません");
-      e.id = binding.id = box.id + ".label";
-      if (box.groupIds.length) {
-        e.groupIds = box.groupIds;
-        groupedLabels.set(box.id, e);
-      }
-    }
-    // SDK はラベルを末尾に追加する。グループが分断されないよう箱の直後に戻し、
-    // SDK が割り当てた描画順の index は同じ位置で使う。
-    if (groupedLabels.size) {
-      const ordered = elements.flatMap((e) => {
-        if (e.containerId && groupedLabels.has(e.containerId)) return [];
-        const label = groupedLabels.get(e.id);
-        return label ? [e, label] : [e];
-      });
-      elements = ordered.map((e, i) => ({ ...e, index: elements[i].index }));
-    }
-  }
+  const { elements, adjustments } = scene
+    ? { elements: scene.elements, adjustments: [] }
+    : normalizeBindings(createElements(items!, sdk));
   const output = async () =>
     (
       await sdk.exportToSvg({
