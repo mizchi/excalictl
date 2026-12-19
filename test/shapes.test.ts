@@ -236,6 +236,53 @@ test("組み直した矩形と有向辺を SVG に戻し、再現できないス
   expect(() => sceneToShapes(scene)).toThrow(/回転/);
 });
 
+test("箱とラベルのグループ階層が異なるときだけ接続を外して警告する", () => {
+  const scene = diagram();
+  const [box, label] = scene.elements;
+  box.groupIds = ["inner", "outer"];
+  for (const ids of [[], ["inner", "outer"]]) {
+    label.groupIds = ids;
+    const { shapes, warnings } = sceneToShapes(scene);
+    expect(shapesToSvg(shapes)).toContain('data-node="api"');
+    expect(warnings.join()).toContain("api.label: ラベルを箱の中央に配置");
+    expect(warnings.join()).not.toContain("api.label: 箱との接続");
+    expect(warnings.join().includes("箱と同じグループ")).toBe(ids.length === 0);
+  }
+  for (const ids of [["outer"], ["other", "outer"], ["extra", "inner", "outer"]]) {
+    label.groupIds = ids;
+    const { shapes, warnings } = sceneToShapes(scene);
+    expect(shapesToSvg(shapes)).not.toContain('data-node="api"');
+    expect(warnings.join()).toContain("api.label: 箱との接続");
+  }
+});
+
+test("グループ内のひし形や独自 ID のラベルは接続の解除を警告し、文字と ID を残す", () => {
+  const scene = diagram();
+  for (const e of scene.elements) e.groupIds = ["g"];
+  const [api, , db, label] = scene.elements;
+  api.type = "diamond";
+  label.id = "custom";
+  db.boundElements!.find((e) => e.type === "text")!.id = label.id;
+  const { shapes, warnings } = sceneToShapes(scene);
+  const svg = shapesToSvg(shapes);
+  expect(svg).toContain('<text id="api.label"');
+  expect(svg).toContain(">注文 API</text>");
+  expect(svg).toContain('<text id="custom"');
+  expect(svg).toContain(">DB</text>");
+  for (const id of ["api.label", "custom"]) expect(warnings.join()).toContain(id + ": 箱との接続");
+});
+
+test("グループ内のラベルが箱の直後にない場合は重なり順の変更を警告する", () => {
+  const scene = diagram();
+  for (const e of scene.elements) e.groupIds = ["g"];
+  const [a, label, ...others] = scene.elements;
+  scene.elements = [label, a, ...others];
+  const { shapes, warnings } = sceneToShapes(scene);
+  expect(shapesToSvg(shapes)).toContain('data-node="api"');
+  expect(warnings.join()).toContain("api.label: 重なり順");
+  expect(warnings.join()).not.toContain("db.label: 重なり順");
+});
+
 test("未編集の曲線だけ復元し、変更された頂点はそのまま出力する", () => {
   const data = diagram();
   const points = parse(path.d).map(([x, y]): [number, number] => [x - 10, y - 20]);

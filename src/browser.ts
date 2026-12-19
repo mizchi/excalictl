@@ -32,9 +32,10 @@ export async function render({
   }
   const appState = { viewBackgroundColor: "#ffffff", ...scene?.appState };
   check(scene || items, "シーンまたは図形が必要です");
-  const elements = scene?.elements ?? createElements(items!, sdk);
+  let elements = scene?.elements ?? createElements(items!, sdk);
   const adjustments = [];
   if (!scene) {
+    const groupedLabels = new Map<string, Element>();
     // SDK がラベルに割り当てた乱数 ID を初回のみ安定化する。既存シーンの ID は保存する。
     for (const e of elements) {
       for (const ref of [e.startBinding, e.endBinding]) {
@@ -52,6 +53,20 @@ export async function render({
       const binding = box?.boundElements?.find((b) => b.id === e.id);
       check(box && binding, e.id + ": ラベルの接続がありません");
       e.id = binding.id = box.id + ".label";
+      if (box.groupIds.length) {
+        e.groupIds = box.groupIds;
+        groupedLabels.set(box.id, e);
+      }
+    }
+    // SDK はラベルを末尾に追加する。グループが分断されないよう箱の直後に戻し、
+    // SDK が割り当てた描画順の index は同じ位置で使う。
+    if (groupedLabels.size) {
+      const ordered = elements.flatMap((e) => {
+        if (e.containerId && groupedLabels.has(e.containerId)) return [];
+        const label = groupedLabels.get(e.id);
+        return label ? [e, label] : [e];
+      });
+      elements = ordered.map((e, i) => ({ ...e, index: elements[i].index }));
     }
   }
   const output = async () =>

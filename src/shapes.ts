@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { Box, Element, Scene, Point } from "./types.ts";
 import { ink } from "./drawing.ts";
 import { escapeXml } from "./xml.ts";
@@ -356,14 +357,17 @@ export function sceneToShapes(scene: Scene): { shapes: Shape[]; warnings: string
   const seen = new Set<string>();
   // data-node のラベル ID は箱の ID から生成される。一致する組だけを再結合する。
   const labels = new Map<string, Caption>();
-  const rectangles = new Set(scene.elements.filter((e) => e.type === "rectangle").map((e) => e.id));
-  for (const e of scene.elements) {
+  const rectangles = new Map(
+    scene.elements.filter((e) => e.type === "rectangle").map((e) => [e.id, e.groupIds]),
+  );
+  for (const [i, e] of scene.elements.entries()) {
+    if (e.type !== "text" || !e.containerId) continue;
+    const groups = rectangles.get(e.containerId);
+    // SDK が生成したラベルはグループ未設定、GUI でまとめたラベルは箱と同じ階層になる。
     if (
-      e.type === "text" &&
-      e.containerId &&
-      rectangles.has(e.containerId) &&
+      groups &&
       e.id === e.containerId + ".label" &&
-      !e.groupIds.length &&
+      (!e.groupIds.length || isDeepStrictEqual(e.groupIds, groups)) &&
       !e.angle &&
       !e.locked &&
       e.opacity === 100 &&
@@ -371,6 +375,10 @@ export function sceneToShapes(scene: Scene): { shapes: Shape[]; warnings: string
       !/[\r\n]/.test(e.text)
     ) {
       labels.set(e.containerId, { text: e.text, fontSize: e.fontSize, fill: e.strokeColor });
+      if (!e.groupIds.length && groups.length)
+        warnings.push(e.id + ": ラベルを箱と同じグループに含めます");
+      if (groups.length && scene.elements[i - 1]?.id !== e.containerId)
+        warnings.push(e.id + ": 重なり順を変更し、ラベルを箱の直後に置きます");
       warnings.push(e.id + ": ラベルを箱の中央に配置し、フォントを近似します");
     }
   }

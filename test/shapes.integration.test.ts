@@ -395,11 +395,23 @@ test("図ごとのグループをまとめても通常 SVG に戻したときに
       })),
     ),
   );
-  const plain = shapesToSvg(sceneToShapes(JSON.parse(original.json)).shapes);
+  expect(original.elements.map((e) => e.id)).toEqual([
+    "first.box",
+    "first.box.label",
+    "second.box",
+    "second.box.label",
+  ]);
+  const { shapes, warnings } = sceneToShapes(JSON.parse(original.json));
+  expect(warnings.join()).not.toContain("重なり順");
+  const plain = shapesToSvg(shapes);
   const saved = await editor.convert(plain);
+  expect(diffScenes(JSON.parse(original.json), JSON.parse(saved.json))).toEqual([]);
   for (const id of ["first", "second"]) {
     const box = id + ".box";
     expect(saved.elements.find((e) => e.id === box)?.groupIds).toEqual([id]);
-    expect(saved.elements.find((e) => e.id === box + ".label")?.containerId).toBe(box);
+    expect(saved.elements.find((e) => e.id === box + ".label")).toMatchObject({
+      containerId: box,
+      groupIds: [id],
+    });
   }
 });
