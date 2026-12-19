@@ -1,14 +1,18 @@
-import { requireValue as check, number, translation } from "./drawing.mjs";
-import { directions, plan, rule, routeBoxes } from "./layout.mjs";
-import { escapeXml, sourceEditor, staticRoot } from "./xml.mjs";
-import { readSvg } from "./svg.mjs";
+import type { Attributes } from "./xml.ts";
+import type { LayoutBox, Edge } from "./layout.ts";
+import type { Item, Operation, SourceResult } from "./types.ts";
+import { requireValue as check, number, translation } from "./drawing.ts";
+import { directions, plan, rule, routeBoxes } from "./layout.ts";
+import { escapeXml, sourceEditor, staticRoot } from "./xml.ts";
+import { readSvg } from "./svg.ts";
 
-const num = (el, k, def = "0") => number((el.getAttribute(k) ?? def).replace(/px$/, ""));
-const shift = (el) => (el.hasAttribute("transform") ? translation(el) : [0, 0]);
-const fmt = (n) => Number(n.toFixed(6));
+const num = (el: Element, k: string, def = "0") =>
+  number((el.getAttribute(k) ?? def).replace(/px$/, ""));
+const shift = (el: Element) => (el.hasAttribute("transform") ? translation(el) : [0, 0]);
+const fmt = (n: number) => Number(n.toFixed(6));
 
 // 編集用の属性は原稿にだけ残し、変換器には解決した座標を渡す。
-export function resolveLayout({ source, compact }) {
+export function resolveLayout({ source, compact }: { source: string; compact: boolean }) {
   const result = patchSvg({ source, layout: true, ops: [], compact });
   const root = staticRoot(result.svg);
   const keys = [...directions, "gap", "fixed"].map((k) => "data-" + k);
@@ -23,10 +27,10 @@ export function resolveLayout({ source, compact }) {
   return { source: root.outerHTML, warnings: result.warnings };
 }
 
-function readBox(el, compact, lookup) {
+function readBox(el: Element, compact: boolean, lookup: (id: string) => Item | undefined) {
   const id = el.getAttribute("data-node") ?? el.id;
   const [dx, dy] = shift(el);
-  let shape = el;
+  let shape: Element | null = el;
   if (el.localName === "g") shape = el.querySelector(":scope > rect, :scope > use");
   if (!shape) return null;
   const attrs = directions.filter((k) => el.hasAttribute("data-" + k));
@@ -41,7 +45,10 @@ function readBox(el, compact, lookup) {
   const base = { id, rule: constraint, pinned, dx, dy, el };
   if (shape.localName === "use") {
     const item = lookup(id);
-    check(item?.type === "rectangle", id + ": 箱の寸法が不明です");
+    check(
+      item?.type === "rectangle" && item.width !== undefined && item.height !== undefined,
+      id + ": 箱の寸法が不明です",
+    );
     return { ...base, x: item.x, y: item.y, width: item.width, height: item.height };
   }
   const centered = compact && el.localName === "text";
@@ -57,9 +64,11 @@ function readBox(el, compact, lookup) {
   };
 }
 
-function writeBox(old, b, compact, edit) {
+type SourceBox = NonNullable<ReturnType<typeof readBox>>;
+type Editor = ReturnType<typeof sourceEditor>;
+function writeBox(old: SourceBox, b: LayoutBox, compact: boolean, edit: Editor) {
   const { el } = old;
-  const changes = {};
+  const changes: Attributes = {};
   if (b.x !== old.x || b.y !== old.y || (b.rule && !b.pinned)) {
     if (el.localName === "g") {
       changes.transform =
@@ -72,7 +81,7 @@ function writeBox(old, b, compact, edit) {
         changes.y = fmt(b.y - old.dy + (centered ? 28 : 0));
     }
   }
-  if (b.rule !== old.rule || (b.pinned !== old.pinned && b.rule)) {
+  if (b.rule && (b.rule !== old.rule || b.pinned !== old.pinned)) {
     if (old.rule) changes["data-" + old.rule.direction] = null;
     changes["data-" + b.rule.direction] = b.rule.target;
     changes["data-gap"] = b.rule.gap;
@@ -81,7 +90,7 @@ function writeBox(old, b, compact, edit) {
   edit.attrs(el, changes);
 }
 
-function createBox(b, text, compact) {
+function createBox(b: LayoutBox, text: string, compact: boolean) {
   let attrs = b.rule
     ? " data-" + b.rule.direction + '="' + b.rule.target + '" data-gap="' + b.rule.gap + '"'
     : "";
@@ -117,27 +126,34 @@ function createBox(b, text, compact) {
   );
 }
 
-function updateEdges(root, originals, result, edit, compact, layout) {
+function updateEdges(
+  root: Element,
+  originals: Map<string, Element>,
+  result: ReturnType<typeof plan>,
+  edit: Editor,
+  compact: boolean,
+  layout: boolean,
+) {
   const { nodes, edges, warnings } = result;
-  const split = new Set(),
-    seen = new Set();
-  let marker;
+  const split = new Set<string>(),
+    seen = new Set<string>();
+  let marker: string | undefined;
   for (const e of edges.values()) {
     const key = e.original ?? e.id;
-    const el = originals.get(key);
+    const el = originals.get(key)!;
     const path = el.localName === "path";
     if (!e.dirty && !(layout && path && !el.getAttribute("d"))) continue;
     check(
       (path || el.localName === "line") && !el.closest("[transform]"),
       key + ": 変換付きの辺は更新できません",
     );
-    const changes = {};
+    const changes: Attributes = {};
     if (e.original) {
       check(!el.childNodes.length, key + ": 子要素のある辺を分割できません");
       changes["data-edge"] = e.id;
     }
     if (!compact) {
-      const [[x, y], [u, v]] = routeBoxes(nodes.get(e.from), nodes.get(e.to)).map((p) =>
+      const [[x, y], [u, v]] = routeBoxes(nodes.get(e.from)!, nodes.get(e.to)!).map((p) =>
         p.map(fmt),
       );
       if (path) {
@@ -176,10 +192,10 @@ function updateEdges(root, originals, result, edit, compact, layout) {
   }
 }
 
-function expandView(root, boxes, edit) {
+function expandView(root: Element, boxes: LayoutBox[], edit: Editor) {
   if (!boxes.length || !root.hasAttribute("viewBox")) return;
   const view = root
-    .getAttribute("viewBox")
+    .getAttribute("viewBox")!
     .trim()
     .split(/[,\s]+/)
     .map(number);
@@ -194,10 +210,20 @@ function expandView(root, boxes, edit) {
   }
 }
 
-export function patchSvg({ source, ops, layout, compact }) {
+export function patchSvg({
+  source,
+  ops,
+  layout,
+  compact,
+}: {
+  source: string;
+  ops: readonly Operation[];
+  layout: boolean;
+  compact: boolean;
+}): SourceResult {
   const root = staticRoot(source);
   const edit = sourceEditor(source, root);
-  const ids = new Map();
+  const ids = new Map<string, Element>();
   for (const el of root.querySelectorAll("[id],[data-node]")) {
     for (const key of new Set([el.id, el.getAttribute("data-node")])) {
       if (!key) continue;
@@ -206,12 +232,19 @@ export function patchSvg({ source, ops, layout, compact }) {
     }
   }
   const geometry = layout || ops.some(([type]) => type !== "text");
-  const boxes = [],
-    links = [],
-    originals = new Map();
+  const boxes: SourceBox[] = [],
+    links: Edge[] = [],
+    originals = new Map<string, Element>();
   if (geometry) {
-    let items;
-    const lookup = (id) => (items ??= readSvg(source).items).find((e) => e.id === id);
+    let items: Item[] | undefined;
+    const lookup = (id: string) => {
+      if (!items) {
+        const parsed = readSvg(source);
+        check("items" in parsed, "通常の SVG を指定してください");
+        items = parsed.items;
+      }
+      return items.find((e) => e.id === id);
+    };
     for (const el of root.children) {
       if (!(el.id || el.hasAttribute("data-node"))) continue;
       if (el.localName === "rect" || el.localName === "g" || (compact && el.localName === "text")) {
@@ -220,7 +253,7 @@ export function patchSvg({ source, ops, layout, compact }) {
       }
     }
     for (const el of root.querySelectorAll("[data-edge]")) {
-      const id = el.getAttribute("data-edge");
+      const id = el.getAttribute("data-edge")!;
       const pair = id.split("->");
       check(pair.length === 2 && !originals.has(id), id + ": 辺の指定が不正です");
       links.push({ id, from: pair[0], to: pair[1] });
@@ -229,7 +262,7 @@ export function patchSvg({ source, ops, layout, compact }) {
   }
   const result = plan(boxes, links, ops);
   const { nodes, texts, moved, warnings } = result;
-  for (const old of boxes) writeBox(old, nodes.get(old.id), compact, edit);
+  for (const old of boxes) writeBox(old, nodes.get(old.id)!, compact, edit);
   for (const [id, text] of texts) {
     const b = nodes.get(id);
     if (b?.added) {
@@ -245,7 +278,7 @@ export function patchSvg({ source, ops, layout, compact }) {
   updateEdges(root, originals, result, edit, compact, layout);
   expandView(
     root,
-    [...moved].map((id) => nodes.get(id)),
+    [...moved].map((id) => nodes.get(id)!),
     edit,
   );
   const svg = edit.finish();

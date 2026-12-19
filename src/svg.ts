@@ -1,12 +1,13 @@
+import type { Item, ParsedSvg, Point, Label } from "./types.ts";
 // Chromium の切り離した XML 文書だけを読む。入力の DOM をページに挿入しない。
 // 戻り値は { payload, preview } または { items: ExcalidrawElementSkeleton[], warnings }。
-export function readSvg(source) {
-  const fail = (message) => {
+export function readSvg(source: string): ParsedSvg {
+  function fail(message: string): never {
     throw new Error(message);
-  };
-  const check = (ok, message) => {
+  }
+  function check(ok: unknown, message: string): asserts ok {
     if (!ok) fail(message);
-  };
+  }
   const ns = "http://www.w3.org/2000/svg";
   check(!/<!DOCTYPE|<!ENTITY|<\?(?!xml\s)/i.test(source), "DOCTYPE / ENTITY / PI は扱えません");
   const doc = new DOMParser().parseFromString(source, "image/svg+xml");
@@ -16,7 +17,7 @@ export function readSvg(source) {
   check(all.length <= 6000, "SVG 要素数の上限超過");
   const meta = doc.querySelector("metadata");
   const embedded = !!meta?.innerHTML.trim();
-  const allowed = {
+  const allowed: Record<string, string> = {
     svg: "xmlns version viewBox width height",
     metadata: "",
     title: "",
@@ -54,13 +55,13 @@ export function readSvg(source) {
       "stroke-dasharray",
       "stroke-dashoffset",
     );
-  const ids = new Map();
-  const at = (el) =>
+  const ids = new Map<string, Element>();
+  const at = (el: Element) =>
     el.id ||
     el.getAttribute("data-node") ||
     el.getAttribute("data-edge") ||
     el.localName + "[" + all.indexOf(el) + "]";
-  const num = (value, what) => {
+  const num = (value: string, what: string) => {
     const n = Number(value);
     check(
       /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(value) &&
@@ -70,7 +71,7 @@ export function readSvg(source) {
     );
     return n;
   };
-  const numbers = (s, what) =>
+  const numbers = (s: string, what: string) =>
     s
       .trim()
       .split(/[ ,\s]+/)
@@ -86,12 +87,12 @@ export function readSvg(source) {
       check(el === meta && el.parentNode === root && !el.childElementCount, "metadata が不正です");
     if (tag === "style")
       check(
-        el.parentNode.localName === "defs" && !el.textContent.trim(),
+        el.parentElement?.localName === "defs" && !el.textContent.trim(),
         "CSS は未対応です。フォントを埋め込まず出力してください",
       );
     if (!["text", "title", "desc", "metadata", "style"].includes(tag)) {
       check(
-        ![...el.childNodes].some((n) => [3, 4].includes(n.nodeType) && n.textContent.trim()),
+        ![...el.childNodes].some((n) => [3, 4].includes(n.nodeType) && n.textContent?.trim()),
         at(el) + ": 不明な文字列",
       );
     }
@@ -141,7 +142,7 @@ export function readSvg(source) {
     }
   }
 
-  if (embedded) {
+  if (embedded && meta) {
     const payload = meta.innerHTML
       .trim()
       .match(
@@ -153,37 +154,45 @@ export function readSvg(source) {
   }
   check(!source.includes("payload-start"), "payload が metadata 内にありません");
   check(all.length <= 1000, "SVG 要素数の上限超過");
-  const warnings = [];
-  const warn = (el, msg) => warnings.push(at(el) + ": " + msg);
-  const items = [];
-  const names = new Set();
-  const length = (el, key, fallback = 0) =>
+  const warnings: string[] = [];
+  const warn = (el: Element, msg: string) => warnings.push(at(el) + ": " + msg);
+  const items: Item[] = [];
+  const names = new Set<string>();
+  const length = (el: Element, key: string, fallback = 0) =>
     num((el.getAttribute(key) ?? String(fallback)).replace(/px$/, ""), at(el) + " @" + key);
-  const shift = (el) => {
+  const shift = (el: Element): Point => {
     if (!el.hasAttribute("transform")) return [0, 0];
-    const p = numbers(el.getAttribute("transform").slice(10, -1), at(el));
+    const p = numbers(el.getAttribute("transform")!.slice(10, -1), at(el));
     check(p.length <= 2, at(el) + ": translate");
     return [p[0], p[1] ?? 0];
   };
-  const color = (s) => {
+  const color = (s: string) => {
     if (s === "none" || s === "transparent") return "transparent";
     const ctx = document.createElement("canvas").getContext("2d");
+    check(ctx, "Canvas が使えません");
     ctx.fillStyle = s;
     return ctx.fillStyle;
   };
   const view = root.getAttribute("viewBox");
   if (view || root.hasAttribute("width") || root.hasAttribute("height"))
     warn(root, "viewBox と余白は図形の範囲から再計算します");
-  const add = (el, obj) => {
+  const add = (el: Element, obj: Item) => {
     check(!names.has(obj.id), at(el) + ": 要素 ID の重複");
     names.add(obj.id);
     items.push(obj);
   };
-  const walk = (el, dx, dy, depth, container) => {
+  const walk = (
+    el: Element,
+    dx: number,
+    dy: number,
+    depth: number,
+    container?: { id: string; label: Label },
+  ): void => {
     check(depth <= 32, "SVG の入れ子が深すぎます");
     const tag = el.localName;
-    const attr = (k) => el.getAttribute(k);
-    const style = (k, fallback) => el.closest("[" + k + "]")?.getAttribute(k) ?? fallback;
+    const attr = (k: string) => el.getAttribute(k);
+    const style = (k: string, fallback: string) =>
+      el.closest("[" + k + "]")?.getAttribute(k) ?? fallback;
     const [tx, ty] = shift(el);
     const x = dx + tx,
       y = dy + ty;
@@ -237,9 +246,11 @@ export function readSvg(source) {
         return;
       }
       // 手描きの箱の定義は、塗りの四辺と重ね描きした輪郭の組に限る。
-      const def = ids.get(shape.getAttribute("href")?.slice(1));
+      const def = ids.get(shape.getAttribute("href")?.slice(1) ?? "");
       check(
-        def?.parentNode.localName === "defs" && def.localName === "g" && def.children.length === 2,
+        def?.parentElement?.localName === "defs" &&
+          def.localName === "g" &&
+          def.children.length === 2,
         id + ": 箱の定義が不正です",
       );
       const [fill, outline] = def.children;
@@ -276,7 +287,7 @@ export function readSvg(source) {
       return;
     }
     if (tag === "use") {
-      const ref = ids.get(attr("href")?.slice(1));
+      const ref = ids.get(attr("href")?.slice(1) ?? "");
       check(
         ref?.localName === "g" &&
           ref.parentNode === root &&
@@ -350,12 +361,12 @@ export function readSvg(source) {
         fontSize,
         fontFamily: 2,
         strokeColor: backgroundColor,
-        textAlign: { start: "left", middle: "center", end: "right" }[anchor],
+        textAlign: anchor === "middle" ? "center" : anchor === "end" ? "right" : "left",
       });
       return;
     }
 
-    let pts;
+    let pts: Point[];
     if (tag === "line")
       pts = [
         [length(el, "x1"), length(el, "y1")],
@@ -364,7 +375,10 @@ export function readSvg(source) {
     else if (tag === "polyline" || tag === "polygon") {
       const coords = numbers(attr("points") || "", at(el));
       check(coords.length >= 4 && coords.length % 2 === 0, at(el) + ": points が不正です");
-      pts = Array.from({ length: coords.length / 2 }, (_, i) => coords.slice(i * 2, i * 2 + 2));
+      pts = Array.from({ length: coords.length / 2 }, (_, i): Point => [
+        coords[i * 2],
+        coords[i * 2 + 1],
+      ]);
       if (tag === "polygon") pts.push(pts[0]);
     } else if (tag === "path") {
       // 単一の折れ線と二次・三次ベジェ。頂点を保ち、曲線は折れ線にする。
@@ -376,24 +390,24 @@ export function readSvg(source) {
       );
       pts = [];
       let i = 0,
-        cmd;
+        cmd = "";
       while (i < parts.length) {
         if (/^[a-z]$/i.test(parts[i])) cmd = parts[i++];
         const c = cmd.toUpperCase();
         const [a, b] = pts.at(-1) ?? [0, 0];
         const relative = c !== cmd;
         const read = () => num(parts[i++], at(el) + " d");
-        const point = () => [read() + (relative ? a : 0), read() + (relative ? b : 0)];
+        const point = (): Point => [read() + (relative ? a : 0), read() + (relative ? b : 0)];
         if (c === "Z") {
           check(i === parts.length, at(el) + ": Z は末尾のみ");
           pts.push(pts[0]);
         } else if (c === "H") pts.push([read() + (relative ? a : 0), b]);
         else if (c === "V") pts.push([a, read() + (relative ? b : 0)]);
         else if (c === "Q" || c === "C") {
-          const curve = [[a, b], point(), point()];
+          const curve: Point[] = [[a, b], point(), point()];
           if (c === "C") curve.push(point());
           // ほぼ直線のときは終端の短い線分で矢尻が縮まないようにする。
-          const [u, v] = curve.at(-1);
+          const [u, v] = curve.at(-1)!;
           const len = Math.hypot(u - a, v - b);
           const flat =
             len > 0 &&
@@ -427,15 +441,15 @@ export function readSvg(source) {
       const def = ids.get(marker.slice(5, -1));
       check(
         def?.localName === "marker" &&
-          def.parentNode.localName === "defs" &&
+          def.parentElement?.localName === "defs" &&
           def.children.length === 1 &&
-          def.firstElementChild.localName === "path",
+          def.firstElementChild?.localName === "path",
         at(el) + ": marker が不正です",
       );
       warn(el, "marker " + def.id + " を標準の矢尻に置き換えます");
     }
     const [u, v] = pts[0];
-    let closed = pts.at(-1)[0] === u && pts.at(-1)[1] === v;
+    let closed = pts.at(-1)![0] === u && pts.at(-1)![1] === v;
     if (strokeColor === "transparent") {
       check(
         pts.length > 2 && backgroundColor !== "transparent" && !marker && !edge,
@@ -451,7 +465,7 @@ export function readSvg(source) {
       warn(el, "閉じていない線の塗りを省略します");
     if (closed && backgroundColor !== "transparent") warn(el, "塗りの規則は evenodd になります");
     if (marker && !edge) warn(el, "data-edge がないため矢印は箱に追従しません");
-    const line = {
+    const line: Item = {
       ...commonShape,
       type: marker || edge ? "arrow" : "line",
       backgroundColor: closed ? backgroundColor : "transparent",
@@ -469,5 +483,5 @@ export function readSvg(source) {
     add(el, line);
   };
   walk(root, 0, 0, 0);
-  return { items, warnings };
+  return { items, warnings, files: {} };
 }

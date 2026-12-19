@@ -1,20 +1,21 @@
-import { routeBoxes } from "./layout.mjs";
+import type { Drawing, Item, Box, Point } from "./types.ts";
+import { routeBoxes } from "./layout.ts";
 // Chromium 内で動く入力アダプター。元の XML は描画も実行もしない。
-// @typedef {{items: object[], files: Record<string, object>, warnings: string[]}} Drawing
-import { readSvg } from "./svg.mjs";
-import { generatedDiagram, icon, chart } from "./generated.mjs";
 
-import { requireValue, number, attr, translation, parseXml, label, box, line } from "./drawing.mjs";
+import { readSvg } from "./svg.ts";
+import { generatedDiagram, icon, chart } from "./generated.ts";
 
-function compact(root) {
-  const only = (el, attrs) => {
+import { requireValue, number, attr, translation, parseXml, label, box, line } from "./drawing.ts";
+
+function compact(root: Element): Drawing {
+  const only = (el: Element, attrs: string[]) => {
     for (const a of el.attributes)
       requireValue(attrs.includes(a.name), el.localName + ": 未対応の属性 " + a.name);
   };
   only(root, ["xmlns"]);
-  const nodes = new Map(),
-    items = [],
-    edges = [];
+  const nodes = new Map<string, Item & Box>(),
+    items: Item[] = [],
+    edges: Element[] = [];
   for (const el of root.children) {
     let node;
     if (el.localName === "path") {
@@ -75,13 +76,13 @@ function compact(root) {
     requireValue(pair.length === 2 && a && b && a !== b, id + ": 接続先が不正です");
     const via = edge.hasAttribute("data-via")
       ? edge
-          .getAttribute("data-via")
+          .getAttribute("data-via")!
           .trim()
           .split(/\s+/)
-          .map((p) => {
+          .map((p): Point => {
             const xy = p.split(",").map(number);
             requireValue(xy.length === 2, id + ": data-via は x,y の列です");
-            return xy;
+            return [xy[0], xy[1]];
           })
       : [];
     const points = routeBoxes(a, b, via);
@@ -90,8 +91,13 @@ function compact(root) {
   return { items, warnings: [], files: {} };
 }
 
-/** @returns {Drawing} */
-export function parseProfile({ source, profile }) {
+export function parseProfile({
+  source,
+  profile,
+}: {
+  source: string;
+  profile: "compact" | "import";
+}): Drawing {
   const root = parseXml(source);
   if (profile === "compact") return compact(root);
   if (root.hasAttribute("data-d2-version") || root.classList.contains("flowchart"))
@@ -99,10 +105,12 @@ export function parseProfile({ source, profile }) {
   if (root.classList.contains("marks")) return chart(root);
   // 通常 SVG が読める場合、編集可能な図形を優先する。
   try {
-    return readSvg(source);
+    const parsed = readSvg(source);
+    requireValue("items" in parsed, "通常の SVG を指定してください");
+    return parsed;
   } catch (err) {
     if (root.querySelector("text,metadata") || !root.querySelector("path")) throw err;
-    const drawing = { items: [], warnings: [], files: {} };
+    const drawing: Drawing = { items: [], warnings: [], files: {} };
     icon(drawing, root, "icon", 0, 0, attr(root, "width"), attr(root, "height"));
     return drawing;
   }

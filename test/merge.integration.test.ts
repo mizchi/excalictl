@@ -1,24 +1,29 @@
-import { test, before, after } from "node:test";
+import type { Editor, Scene } from "../src/types.ts";
+import { test, beforeAll, afterAll } from "vite-plus/test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
-import { openEditor } from "../src/index.mjs";
-import { diffScenes, mergeScenes } from "../src/index.mjs";
+import { openEditor } from "../src/index.ts";
+import { diffScenes, mergeScenes } from "../src/index.ts";
 
 const root = resolve(import.meta.dirname, "..");
 const raw = readFileSync(resolve(root, "examples/loop.compact.svg"), "utf8");
-let editor, base, renamed;
-before(async () => {
+let editor: Editor, base: Scene, renamed: Scene;
+beforeAll(async () => {
   editor = await openEditor();
   base = JSON.parse((await editor.convert(raw, { profile: "compact" })).json);
   renamed = JSON.parse((await editor.convert(JSON.stringify(base), { text: "fix=修正する" })).json);
 });
-after(async () => {
+afterAll(async () => {
   await editor?.close();
 });
-const get = (s, id) => s.elements.find((e) => e.id === id);
+const get = (s: Scene, id: string) => {
+  const element = s.elements.find((e) => e.id === id);
+  assert.ok(element, id);
+  return element;
+};
 
 test("生成時の乱数や時刻を無視し、ラベルと位置の変更を合成する", async () => {
   const other = JSON.parse((await editor.convert(raw, { profile: "compact" })).json);
@@ -38,10 +43,13 @@ test("生成時の乱数や時刻を無視し、ラベルと位置の変更を�
 test("追加・削除、編集との衝突、背景変更を区別する", async () => {
   const human = structuredClone(base);
   human.appState.viewBackgroundColor = "#fff000";
-  const id = human.elements.find((e) => e.text === "通る").id;
+  const id = human.elements.find((e) => e.text === "通る")!.id;
   human.elements = human.elements.filter((e) => e.id !== id);
   const result = mergeScenes(base, human, renamed);
-  assert.equal(get(result, id), undefined);
+  assert.equal(
+    result.elements.find((e) => e.id === id),
+    undefined,
+  );
   assert.equal(result.appState.viewBackgroundColor, "#fff000");
   const edited = structuredClone(base);
   get(edited, id).x += 14;
@@ -58,15 +66,15 @@ test("追加・削除、編集との衝突、背景変更を区別する", async
     ).json,
   );
   const next = mergeScenes(base, renamed, enlarged);
-  assert.equal(get(next, "merge->more").endBinding.elementId, "more");
+  assert.equal(get(next, "merge->more").endBinding?.elementId, "more");
   assert.equal(get(next, "fix.label").text, "修正する");
   await editor.convert(JSON.stringify(next));
 });
 
 test("CLI の diff / merge は衝突箇所を返し、衝突時に出力を作らない", (t) => {
   const dir = mkdtempSync(resolve(tmpdir(), "excalictl-merge-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const run = (...args) =>
+  t.onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const run = (...args: string[]) =>
     spawnSync(process.execPath, [resolve(root, "src/cli.mjs"), ...args], {
       cwd: dir,
       encoding: "utf8",
