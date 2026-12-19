@@ -138,6 +138,7 @@ try {
 ```
 
 - `Shape` は矩形、楕円、ひし形、多角形、折れ線、矢印、パス、手描き線、単一行テキスト、PNG、グループの判別共用体。座標は矩形などの左上と各頂点の絶対位置を指定する。パスの `x` と `y` は `d` に加える平行移動量。色は `#rgb`、`#rrggbb`、`transparent` を使う。
+- `shapesToSvg` ではグループを31階層まで入れ子にできる。ラベル付き矩形は箱と文字で2要素として数え、全体で500要素、PNG は32枚、出力は UTF-8 で 2 MiB まで。上限を超えると書き出し時にエラーになる。
 - 通常 SVG の単一パスは `M L H V Q T C S A Z` とその小文字に対応する。楕円弧のフラグは区切って書く。Excalidraw 上の曲線は折れ線で編集する。矢印を除く曲線の検査済み `d` を `customData.excalictl.d` に保存し、頂点列が一致すれば移動量を加えて復元する。頂点が変わったら警告し、最新の折れ線を出力する。外部ツールがこの属性を削除した場合は曲線に戻せない。
 - 軸に沿ったひし形は `diamond`、それ以外の多角形は閉じた線になる。グループは `data-group`、手描き線は `data-freedraw` と `data-pressures` が残っていれば再編集できる。通常 SVG の手描き線は一定幅で表示する。
 - 塗りと矢印のない複合パスは `M`・`m` ごとに分割し、元の ID でグループ化する。各線には `元のID.1` から連番を付ける。通常 SVG に戻してもグループとして残る。寸法付きの無名アイコンを `--profile import` で読むと、寸法や余白を優先し PNG 化する場合がある。
@@ -221,7 +222,7 @@ just mutate
 - `just check` は [Vite+ の `vp check`](https://viteplus.dev/guide/check) で書式、lint、型を検査する。型検査だけなら `just typecheck`（`pnpm run typecheck`）を使う。どちらも Vite+ 同梱の tsrs で、実装と [公開 API の型テスト](test/api.mts) を検査する。
 - `just test` は `vp test run` で単体テストと Chromium・CLI の結合テストを実行する。
 - `just build` は `vp pack` で実装と型宣言を `dist/` に生成する。配布用のアーカイブは `pnpm pack` で作る。チェックアウトから開発中の CLI を試すときは `just cli` を使う。
-- `just mutate` は [mizchi/mutator](https://github.com/mizchi/mutator) と Vite+ を使い、[対象の設定](mutator.config.ts) にある型付き原稿、パス解析、図形変換、配置、シーン検査、差分とマージ、Mermaid / D2 への書き出しを検査する。変異の型検査にも tsrs を使う。各変異は [単体テスト](vitest.mutation.ts) に直接読み込ませる。別プロセスの CLI と Chromium 内の SDK・SVG 処理はこのスコアに含まない。
+- `just mutate` は [mizchi/mutator](https://github.com/mizchi/mutator) と Vite+ を使い、[対象の設定](mutator.config.ts) にある型付き原稿、パス解析、図形変換、ラベルと矢印の接続、配置、シーン検査、差分とマージ、Mermaid / D2 への書き出しを検査する。変異の型検査にも tsrs を使う。各変異は [単体テスト](vitest.mutation.ts) に直接読み込ませる。別プロセスの CLI と Chromium 内でのみ動く SDK・SVG 処理はこのスコアに含まない。
 
 ```sh
 just mutate --include src/layout.ts
@@ -234,6 +235,6 @@ just mutate --since main
 
 [CI](.github/workflows/ci.yml) は PR、`main` への push、手動実行で動く。Vite+ の検査・Chromium を使うテスト・ビルド後の CLI による簡略原稿の検査と並行して、Mutator を実行する。
 
-[GUI テスト](test/diagram.integration.test.ts) は Chromium で Excalidraw を開き、ラベルの改名と箱のドラッグを行う。曲線の移動後にパスと筆圧を復元するテストもある。JSON とシーン入り SVG の読み込み・保存の全 4 通りで、接続、文字、位置、原稿への同期と再変換を確認する。
+[GUI テスト](test/diagram.integration.test.ts) は Chromium で Excalidraw を開き、ラベルの改名と箱のドラッグを行う。グループを組み直した後の接続と重なり順、曲線の移動後のパスと筆圧も確認する。JSON とシーン入り SVG の読み込み・保存の全 4 通りで、接続、文字、位置、原稿への同期と再変換を確認する。
 
-PR ではベースコミットとの差分と、変更したテストが対象にするコードを調べる。`main` への push と手動実行では設定済みの 7 モジュールをすべて調べる。未検出の変異は警告として扱う。実行結果の `mutation-report` から HTML と JSON を 14 日間ダウンロードできる。
+PR ではベースコミットとの差分と、変更したテストが対象にするコードを調べる。`main` への push と手動実行では設定済みのモジュールをすべて調べる。未検出の変異は警告として扱う。実行結果の `mutation-report` から HTML と JSON を 14 日間ダウンロードできる。

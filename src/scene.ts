@@ -10,6 +10,7 @@ type Candidate = Item &
 import { inflateSync } from "node:zlib";
 
 export const maxBytes = 2 * 1024 * 1024;
+export const maxPngFiles = 32;
 export function check(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Error(message);
 }
@@ -106,7 +107,10 @@ export function checkFiles(files: unknown, items: unknown): asserts files is Sce
     check(validId(item.fileId), "PNG の ID が不正です");
     ids.add(item.fileId);
   }
-  check(ids.size === Object.keys(files).length && ids.size <= 32, "PNG の欠落、余剰または上限超過");
+  check(
+    ids.size === Object.keys(files).length && ids.size <= maxPngFiles,
+    "PNG の欠落、余剰または上限超過",
+  );
   for (const id of ids) {
     const file = (files as Record<string, unknown>)[id];
     keys(file, "id mimeType created dataURL", id);

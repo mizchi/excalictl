@@ -9,6 +9,7 @@ import {
   checkScene,
   isColor,
   maxBytes,
+  maxPngFiles,
   validText,
   validId,
 } from "./scene.ts";
@@ -86,7 +87,7 @@ function caption(
   id: string,
   x: number,
   y: number,
-  center = false,
+  center: boolean,
   align: Element["textAlign"] = center ? "center" : "left",
 ) {
   check(
@@ -113,6 +114,7 @@ export function shapesToSvg(shapes: readonly Shape[]): string {
     right = -Infinity,
     bottom = -Infinity;
   let count = 0,
+    images = 0,
     vertices = 0,
     padding = 16;
   const include = (x: number, y: number) => {
@@ -186,6 +188,7 @@ export function shapesToSvg(shapes: readonly Shape[]): string {
         include(x + w, y + h);
       }
       if (s.type === "image") {
+        check(++images <= maxPngFiles, id + ": PNG の枚数が上限を超えます");
         checkFiles({ [id]: { id, mimeType: "image/png", dataURL: s.dataURL, created: 0 } }, [
           { type: "image", fileId: id },
         ]);
