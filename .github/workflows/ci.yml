@@ -37,8 +37,18 @@ jobs:
       - name: Run unit, CLI and Excalidraw GUI round-trip tests
         run: pnpm test
       - run: pnpm run build
-      - name: Validate a diagram with the built CLI
-        run: node dist/cli.js lint examples/loop.compact.svg --profile compact --strict
+      - name: Check the built CLI's stdin and JSON contract
+        run: |
+          node dist/cli.js lint - --profile compact --strict < examples/loop.compact.svg > "$RUNNER_TEMP/diagram.json"
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import { readFileSync } from "node:fs";
+          const report = JSON.parse(readFileSync(process.env.RUNNER_TEMP + "/diagram.json", "utf8"));
+          assert.equal(report.schemaVersion, 1);
+          assert.equal(report.ok, true);
+          assert.equal(report.quality.editable, 21);
+          assert.deepEqual(report.warnings, []);
+          NODE
       - name: Round-trip the TypeScript example through the built library
         run: |
           node examples/diagram.ts > "$RUNNER_TEMP/diagram.excalidraw"

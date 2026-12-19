@@ -1,0 +1,80 @@
+import { test, expect } from "vite-plus/test";
+import { parseCommand } from "../src/command.ts";
+
+test("標準入力と出力先を区別し、コマンド固有の引数を渡す", () => {
+  expect(parseCommand(["help"])).toBeUndefined();
+  expect(parseCommand(["convert", "--help"])).toBeUndefined();
+  for (const command of ["validate", "lint"])
+    expect(parseCommand([command, "-", "--profile", "compact", "--strict"])).toMatchObject({
+      command,
+      paths: ["-"],
+      profile: "compact",
+      strict: true,
+      out: undefined,
+      editing: false,
+      compare: false,
+    });
+  expect(parseCommand(["validate", "--", "--help"])).toMatchObject({ paths: ["--help"] });
+  expect(
+    parseCommand(["convert", "-", "図 1.svg", "--plain", "--profile", "import"]),
+  ).toMatchObject({
+    paths: ["-"],
+    out: "図 1.svg",
+    profile: "import",
+    plain: true,
+  });
+  for (const graph of ["mmd", "d2"])
+    expect(parseCommand(["convert", "a.excalidraw", "out." + graph])?.graph).toBe(graph);
+  expect(parseCommand(["edit", "a.svg", "b.excalidraw", "--text", "box=A & B"])).toMatchObject({
+    text: "box=A & B",
+    paths: ["a.svg"],
+    out: "b.excalidraw",
+  });
+  for (const [command, ...paths] of [
+    ["patch", "a.svg", "-"],
+    ["layout", "a.svg"],
+    ["sync", "a.svg", "b.excalidraw"],
+  ])
+    expect(parseCommand([command, ...paths, "out.svg"])).toMatchObject({
+      editing: true,
+      paths,
+      out: "out.svg",
+    });
+  expect(parseCommand(["diff", "left", "right"])).toMatchObject({
+    compare: true,
+    paths: ["left", "right"],
+    out: undefined,
+  });
+  expect(parseCommand(["merge", "base", "left", "right", "out.svg"])).toMatchObject({
+    compare: true,
+    paths: ["base", "left", "right"],
+    out: "out.svg",
+  });
+});
+
+test("ファイルの読み込みやブラウザ起動の前に不正な組み合わせを拒否する", () => {
+  expect(() => parseCommand([])).toThrow(/lint IN/);
+  expect(() => parseCommand(["constructor"])).toThrow(/未対応のコマンド constructor/);
+  expect(() => parseCommand(["lint", "a", "--plain"])).toThrow(/--plain/);
+  expect(() => parseCommand(["diff", "-", "-"])).toThrow(/標準入力/);
+  expect(() => parseCommand(["convert", "a", "-"])).toThrow(/出力は/);
+  for (const args of [
+    ["lint"],
+    ["lint", "a", "b"],
+    ["validate", "a", "--profile", "other"],
+    ["validate", "a", "--text", "x=y"],
+    ["edit", "a", "b.svg"],
+    ["edit", "a", "b.d2", "--text", "x=y"],
+    ["diff", "a", "b", "--profile", "compact"],
+    ["merge", "a", "b", "c", "d.svg", "--profile", "import"],
+    ["convert", "a", ""],
+    ["convert", "a", "badXsvg"],
+    ["convert", "a", "a.svg.tmp"],
+    ["convert", "a", "notd2"],
+    ["convert", "a", "a.mmd.tmp"],
+    ["convert", "a", "b.excalidraw", "--plain"],
+    ["patch", "a", "b", "c.svg", "--profile", "import"],
+    ["layout", "a", "b.svg", "--plain"],
+  ])
+    expect(() => parseCommand(args), args.join(" ")).toThrow();
+});

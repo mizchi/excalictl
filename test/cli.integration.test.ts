@@ -1,0 +1,72 @@
+import { test, expect } from "vite-plus/test";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
+const cli = resolve(import.meta.dirname, "../src/cli.mjs");
+const source =
+  '<svg xmlns="http://www.w3.org/2000/svg"><rect id="box" width="100" height="40" fill="#abc"/></svg>';
+
+function run(args: string[], input = "") {
+  const { status, stdout, stderr } = spawnSync(process.execPath, [cli, ...args], {
+    input,
+    encoding: "utf8",
+  });
+  const report = JSON.parse(stdout);
+  expect(report.schemaVersion).toBe(1);
+  expect(status).toBe(report.ok ? 0 : 1);
+  expect(Array.isArray(report.warnings)).toBe(true);
+  return { report, stderr };
+}
+
+test("標準入力を検査し、ファイルを作らずに編集可能な要素と ID を返す", () => {
+  const { report } = run(["lint", "-"], source);
+  expect(report).toMatchObject({
+    ok: true,
+    command: "lint",
+    fidelity: "exact",
+    warnings: [],
+    quality: { editable: 1, total: 1 },
+    elements: [{ id: "box", type: "rectangle" }],
+  });
+});
+
+test("警告による中止と既存ファイルを区別し、警告と出力を保護する", (t) => {
+  const dir = mkdtempSync(resolve(tmpdir(), "excalictl-cli-"));
+  t.onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const out = resolve(dir, "図 1.excalidraw");
+  const args = ["convert", "-", out];
+  const svg = source.replace("<svg ", '<svg viewBox="0 0 120 50" ');
+  const strict = run([...args, "--strict"], svg);
+  expect(strict.report).toMatchObject({ ok: false, command: "convert", error: { code: "STRICT" } });
+  expect(strict.report.warnings.join()).toContain("viewBox");
+  expect(strict.stderr).toMatch(/WARN .*viewBox/);
+  expect(existsSync(out)).toBe(false);
+  const { report } = run(args, svg);
+  expect(report).toMatchObject({
+    ok: true,
+    out,
+    fidelity: "approximate",
+    warnings: strict.report.warnings,
+  });
+  const saved = readFileSync(out, "utf8");
+  expect(run(args, source).report.error.code).toBe("OUTPUT_EXISTS");
+  expect(readFileSync(out, "utf8")).toBe(saved);
+  expect(run(["diff", out, "-"], saved).report).toMatchObject({
+    ok: true,
+    command: "diff",
+    changes: [],
+  });
+});
+
+test("標準入力とファイルに同じ入力制限を適用し、失敗時も JSON を一つ返す", () => {
+  expect(run(["validate", "-"], "x".repeat(2 * 1024 * 1024 + 1)).report.error.code).toBe("INPUT");
+  expect(run(["validate", "-"], "<svg/>").report.error.code).toBe("PROCESSING");
+  expect(run(["diff", "-", "-"]).report.error.code).toBe("USAGE");
+  expect(run(["validate", "--unknown"]).report.error.code).toBe("USAGE");
+  expect(run(["convert", "-", ""], source).report).toMatchObject({
+    ok: false,
+    error: { code: "USAGE" },
+  });
+});
