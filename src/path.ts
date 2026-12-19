@@ -52,14 +52,44 @@ function arc(
   return points;
 }
 
-// SVG の読み込み時と保存した曲線の復元時に同じ規則で頂点を作る。
-export function parsePath(d: string, id: string): Point[] {
+function tokens(d: string, id: string) {
   check(typeof d === "string" && d.length <= 50000, id + ": d が不正です");
   const parts = d.match(/[MLHVQCTSAZ]|[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) ?? [];
   check(
     parts.join("") === d.replace(/[\s,]/g, "") && /^[Mm]/.test(d) && !/[Mm]/.test(d.slice(1)),
     id + ": 単一の M L H V Q T C S A Z パスのみ",
   );
+  return parts;
+}
+
+// 2 本目以降の m は直前の終点を基準にする。後続の暗黙の l は相対のまま残す。
+export function subpaths(d: string, id: string) {
+  check(typeof d === "string" && d.length <= 50000, id + ": d が不正です");
+  const paths = d.split(/(?=[Mm])/);
+  check(paths.length <= 500, id + ": パスの分割数が上限を超えます");
+  let last: Point = [0, 0];
+  let count = 0;
+  return paths.map((part, i) => {
+    let path = part.trim();
+    if (i && path.startsWith("m")) {
+      const args = tokens(path, id);
+      const x = last[0] + number(args[1]),
+        y = last[1] + number(args[2]);
+      const next = args.slice(3);
+      if (next.length && !/^[a-z]$/i.test(next[0])) next.unshift("l");
+      path = ["M", x, y, ...next].join(" ");
+    }
+    const points = parsePath(path, id);
+    count += points.length;
+    check(count <= 5000, id + ": 頂点数の上限超過");
+    last = points.at(-1)!;
+    return { d: path, points };
+  });
+}
+
+// SVG の読み込み時と保存した曲線の復元時に同じ規則で頂点を作る。
+export function parsePath(d: string, id: string): Point[] {
+  const parts = tokens(d, id);
   const pts: Point[] = [];
   let control: Point | undefined,
     previous = "";

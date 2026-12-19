@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 230" font-family="Helvetica, sans-serif" text-anchor="middle" font-size="16">
+  <rect width="100%" height="100%" fill="#fff"/>
+  <g id="sets" data-group="true" stroke-width="2">
+    <circle id="design" cx="155" cy="83" r="70" opacity="0.52" fill="#818cf8" stroke="#4338ca"/>
+    <circle id="code" cx="245" cy="83" r="70" opacity="0.52" fill="#2dd4bf" stroke="#0f766e"/>
+    <circle id="research" cx="200" cy="147" r="70" opacity="0.52" fill="#fbbf24" stroke="#b45309"/>
+  </g>
+  <text id="designLabel" x="140" y="67" fill="#312e81">Design</text>
+  <text id="codeLabel" x="260" y="67" fill="#134e4a">Code</text>
+  <text id="researchLabel" x="200" y="176" fill="#78350f">Research</text>
+  <circle id="overlap" cx="200" cy="104" r="7" fill="#172554" stroke="#fff" stroke-width="2"/>
+  <path id="callout" d="M210 104L290 152H369" fill="none" stroke="#172554" stroke-width="1.5"/>
+  <text id="focus" x="332" y="145" fill="#172554">Product</text>
+</svg>

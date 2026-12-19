@@ -76,3 +76,30 @@ export function shapeSource(scene: Scene) {
   ]);
   return shapesToSvg([...sceneToShapes(scene).shapes, ...shapes]);
 }
+
+export const styledShapes = [
+  {
+    type: "ellipse",
+    id: "orbit",
+    x: 30,
+    y: 40,
+    width: 120,
+    height: 60,
+    rotation: -45,
+    opacity: 40,
+    strokeStyle: "dotted",
+  },
+  { type: "text", id: "caption", x: 90, y: 35, text: "Orbit", textAlign: "center" },
+  // @ts-expect-error Individual paths don't support rotation.
+  { type: "path", id: "p", d: "M0 0L10 10", rotation: 30 },
+  {
+    type: "line",
+    id: "l",
+    points: [
+      [0, 0],
+      [1, 1],
+    ],
+    // @ts-expect-error Only solid, dashed and dotted strokes are supported.
+    strokeStyle: "double",
+  },
+] as const satisfies readonly Shape[];

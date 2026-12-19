@@ -23,6 +23,22 @@ just cli lint review.excalidraw --strict
 ]
 ```
 
+## 図のパターン
+
+各画像から SVG 原稿を開ける。たとえば分岐図を Excalidraw で編集するには `just cli convert examples/patterns/decision.svg decision.excalidraw` を実行する。
+
+| [分岐図](examples/patterns/decision.svg)                     | [シーケンス図](examples/patterns/sequence.svg)                |
+| ------------------------------------------------------------ | ------------------------------------------------------------- |
+| ![ひし形から2つの処理に分岐](examples/patterns/decision.svg) | ![3者のリクエストと応答](examples/patterns/sequence.svg)      |
+| [集合図](examples/patterns/sets.svg)                         | [軌道図](examples/patterns/orbits.svg)                        |
+| ![半透明の円を重ねた集合図](examples/patterns/sets.svg)      | ![中心を共有する回転楕円](examples/patterns/orbits.svg)       |
+| [時系列グラフ](examples/patterns/series.svg)                 | [ドーナツグラフ](examples/patterns/allocation.svg)            |
+| ![曲線と基準線を持つ時系列](examples/patterns/series.svg)    | ![円弧を組み合わせた構成比](examples/patterns/allocation.svg) |
+| [チップと配線](examples/patterns/circuit.svg)                | [重ねたカード](examples/patterns/cards.svg)                   |
+| ![個別に編集できる配線](examples/patterns/circuit.svg)       | ![回転した矩形と署名](examples/patterns/cards.svg)            |
+
+分岐図の矢印は接続先を動かすと追従する。シーケンス図の矢印は時系列の位置を保つ独立した線。グラフは図形として編集できる。数値を変えたときの自動再計算は行わない。
+
 ## CLI
 
 | 操作                               | 振る舞い                                                                                                         |
@@ -73,7 +89,7 @@ just cli sync patched.svg edited.excalidraw updated.svg
 ## 入力と保持範囲
 
 - 原本の編集では DOM で構造を確認し、変更した属性値と文字列だけを原文に書き戻す。操作を空配列にすると同形式でバイト列が一致する。UTF-8 の BOM、改行、コメント、引用符も保持する。通常の SVG 原稿とシーン入り SVG は別扱いで、後者の変更時には SDK が全体を再生成する。
-- 原本の保持範囲には一部の CSS、グラデーション、ローカル参照も含む。変換の範囲はこれより狭い。変換には単色の基本図形、文字、線、単一パス、平行移動を使う。未対応の要素、スクリプト、イベント、外部参照は拒否する。検査はこの編集経路専用で、任意のページへの埋め込み用サニタイザーには使えない。
+- 原本の保持範囲には一部の CSS、グラデーション、ローカル参照も含む。変換の範囲はこれより狭い。変換には単色の基本図形、文字、線、パス、平行移動、一部の図形の回転を使う。未対応の要素、スクリプト、イベント、外部参照は拒否する。検査はこの編集経路専用で、任意のページへの埋め込み用サニタイザーには使えない。
 - `--profile compact` は [簡略原稿](examples/loop.compact.svg) 用。ID 付き text を中心座標指定の箱に変え、data-edge の端点を求める。ID のない text は独立した注記になる。
 - `--profile import` は変換時のみに使う。特定の Mermaid、D2、Vega の生成 SVG やアイコンを対象とする。パスの近似、グループの展開、追従しない辺や PNG 化は警告を確認する。
 - 入力・出力と展開後のシーンは各 2 MiB まで。編集対象は500要素、パッチは250操作まで。Excalidraw 0.18.1 で検証した。
@@ -116,7 +132,10 @@ try {
 - `Shape` は矩形、楕円、ひし形、多角形、折れ線、矢印、パス、手描き線、単一行テキスト、PNG、グループの判別共用体。座標は矩形などの左上と各頂点の絶対位置を指定する。パスの `x` と `y` は `d` に加える平行移動量。色は `#rgb`、`#rrggbb`、`transparent` を使う。
 - 通常 SVG の単一パスは `M L H V Q T C S A Z` とその小文字に対応する。楕円弧のフラグは区切って書く。Excalidraw 上の曲線は折れ線で編集する。矢印を除く曲線の検査済み `d` を `customData.excalictl.d` に保存し、頂点列が一致すれば移動量を加えて復元する。頂点が変わったら警告し、最新の折れ線を出力する。外部ツールがこの属性を削除した場合は曲線に戻せない。
 - 軸に沿ったひし形は `diamond`、それ以外の多角形は閉じた線になる。グループは `data-group`、手描き線は `data-freedraw` と `data-pressures` が残っていれば再編集できる。通常 SVG の手描き線は一定幅で表示する。
-- 通常 SVG への書き出しでは両端の接続と標準の矩形ラベル（`箱のID.label`）を復元する。片端だけの接続、手描きの揺れ、角丸や模様などが失われる場合は警告する。回転、複数行の文字、複合パスなどはこの経路では未対応。線は近似後に各256点、手描き線を含む全体で5000点まで。
+- 塗りと矢印のない複合パスは `M`・`m` ごとに分割し、元の ID でグループ化する。各線には `元のID.1` から連番を付ける。通常 SVG に戻してもグループとして残る。寸法付きの無名アイコンを `--profile import` で読むと、寸法や余白を優先し PNG 化する場合がある。
+- ラベルのない矩形、楕円、ひし形の単独の `rotate(角度 [中心X 中心Y])` を扱える。`Shape.rotation` は図形の中心を軸にした度数。線や図形の `opacity` は SVG では 0〜1、`Shape` では 0〜100。`strokeStyle` は `solid`・`dashed`・`dotted`。2 値の `stroke-dasharray` は破線または点線に近似し、間隔の変化を警告する。
+- 単一行の文字は `textAlign` に `left`・`center`・`right` を指定できる。`x` は揃える位置の座標で、中央揃えなら文字列の中心になる。
+- 通常 SVG への書き出しでは両端の接続と標準の矩形ラベル（`箱のID.label`）を復元する。片端だけの接続、手描きの揺れ、角丸や模様などが失われる場合は警告する。複数行の文字、塗りのある複合パス、グループの回転はこの経路では未対応。線は近似後に各256点、手描き線を含む全体で5000点まで。
 
 ### TypeScript で原稿を書いて Excalidraw で編集する
 

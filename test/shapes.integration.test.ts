@@ -1,5 +1,13 @@
+import { readFileSync } from "node:fs";
 import { beforeAll, afterAll, test, expect } from "vite-plus/test";
-import { openEditor, type Editor, shapesToSvg, sceneToShapes, type Shape } from "../src/index.ts";
+import {
+  diffScenes,
+  openEditor,
+  type Editor,
+  shapesToSvg,
+  sceneToShapes,
+  type Shape,
+} from "../src/index.ts";
 let editor: Editor;
 beforeAll(async () => {
   editor = await openEditor();
@@ -258,4 +266,111 @@ test("GUI の矢印 ID と接続先を別々に保持し、接続が外れた矢
   expect(projected.shapes).toMatchObject(shapes);
   expect(native.quality.connections).toEqual({ total: 2, retained: 1 });
   expect(native.elements[3].startBinding).toBeNull();
+});
+
+test("原点まわりの回転を図形の中心に換算し、重なり、破線、点線を再現する", async () => {
+  const input = svg(
+    '<g transform="translate(100,20)"><rect id="card" x="10" y="20" width="40" height="20" transform="rotate(90)" opacity="0.4" fill="#123" stroke="#456" stroke-dasharray="8 4"/></g><ellipse id="orbit" cx="160" cy="80" rx="50" ry="15" transform="rotate(-30 160 80)" stroke="#123" stroke-dasharray="2,4" fill="none"/>',
+  );
+  const first = await editor.convert(input);
+  expect(first.elements[0]).toMatchObject({
+    x: 50,
+    y: 40,
+    width: 40,
+    height: 20,
+    angle: Math.PI / 2,
+    strokeStyle: "dashed",
+    opacity: 40,
+  });
+  expect(first.elements[1].angle).toBeCloseTo(-Math.PI / 6);
+  expect(first.elements[1].strokeStyle).toBe("dotted");
+  const plain = shapesToSvg(sceneToShapes(JSON.parse(first.json)).shapes);
+  expect(plain).toContain("rotate(90 70 50)");
+  const next = await editor.convert(plain);
+  for (const [i, a] of first.elements.entries()) {
+    const b = next.elements[i];
+    expect([b.x, b.y, b.opacity, b.strokeStyle]).toEqual([a.x, a.y, a.opacity, a.strokeStyle]);
+    expect(b.angle).toBeCloseTo(a.angle);
+  }
+});
+
+test("塗りのない複合パスをグループ化し、相対移動と個別の曲線を残す", async () => {
+  const input = svg(
+    '<path id="signal" d="M10 20h40 m10 5 10 10 L90 0 M30 30Q50 60 70 30" fill="none" stroke="#456" transform="translate(4,8)"/>',
+  );
+  const initial = await editor.convert(input);
+  expect(initial.quality).toMatchObject({ editable: 3, images: [] });
+  expect(initial.warnings.join()).toContain("分割");
+  expect(initial.elements.map((e) => [e.id, e.groupIds, e.x, e.y])).toEqual([
+    ["signal.1", ["signal"], 14, 28],
+    ["signal.2", ["signal"], 64, 33],
+    ["signal.3", ["signal"], 34, 38],
+  ]);
+  expect(initial.elements[1].points).toEqual([
+    [0, 0],
+    [10, 10],
+    [30, -25],
+  ]);
+  const restored = sceneToShapes(JSON.parse(initial.json));
+  const plain = shapesToSvg(restored.shapes);
+  expect(plain).toContain('d="M30 30Q50 60 70 30"');
+  const next = await editor.convert(plain);
+  expect(next.elements.map((e) => [e.id, e.groupIds, e.points])).toEqual(
+    initial.elements.map((e) => [e.id, e.groupIds, e.points]),
+  );
+});
+
+for (const [name, count] of Object.entries({
+  allocation: 13,
+  cards: 10,
+  circuit: 28,
+  decision: 13,
+  orbits: 8,
+  sequence: 19,
+  series: 14,
+  sets: 9,
+})) {
+  test(name + " の全要素が編集可能で、保存と通常 SVG への書き戻しを繰り返せる", async () => {
+    const file = new URL("../examples/patterns/" + name + ".svg", import.meta.url);
+    const initial = await editor.convert(readFileSync(file, "utf8"));
+    expect(initial.quality).toMatchObject({ total: count, editable: count, images: [] });
+    if (name === "decision") expect(initial.quality.connections).toEqual({ retained: 3, total: 3 });
+    const scene = JSON.parse(initial.json);
+    let input = initial.svg;
+    for (let i = 0; i < 2; i++) {
+      const saved = await editor.convert(input, { nativeOnly: true });
+      expect(diffScenes(scene, JSON.parse(saved.json))).toEqual([]);
+      const plain = shapesToSvg(sceneToShapes(JSON.parse(saved.json)).shapes);
+      const again = await editor.convert(plain);
+      expect(diffScenes(scene, JSON.parse(again.json))).toEqual([]);
+      input = again.json;
+    }
+  });
+}
+
+test("寸法指定のある無名の複合アイコンは import 時だけ PNG としてサイズを保つ", async () => {
+  const icon =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path stroke="#123" fill="none" d="M2 12H22 M12 2V22"/></svg>';
+  const direct = await editor.convert(icon);
+  expect(direct.quality.editable).toBe(2);
+  const imported = await editor.convert(icon, { profile: "import" });
+  expect(imported.fidelity).toBe("rasterized");
+  expect(imported.svg).toContain('viewBox="0 0 24 24"');
+  expect(imported.warnings.join()).toContain("PNG");
+});
+
+test("非対応の変換、破線や透明度の不正値、塗りを含む複合パスを拒否する", async () => {
+  for (const body of [
+    '<g transform="rotate(15)"><rect width="50" height="40"/></g>',
+    '<rect width="50" height="40" transform="rotate(15 10)"/>',
+    '<ellipse rx="30" ry="20" transform="rotate(30) translate(4 8)"/>',
+    '<polygon points="0,0 2,3 4,0" transform="rotate(30)"/>',
+    '<rect width="50" height="40" opacity="-0.1"/>',
+    '<path d="M1 2L2 3" stroke="#123" opacity="1.01"/>',
+    '<path d="M1 2L2 3" stroke="#123" stroke-dasharray="1 2 3 4"/>',
+    '<path d="M1 2L2 3" stroke="#123" stroke-dasharray="1 0"/>',
+    '<path d="M1 2L2 3M4 3L10 10" stroke="#123" fill="#abc"/>',
+    '<path d="M1 2L2 3M4 3L10 10" stroke="#123" fill="none" data-edge="a->b"/>',
+  ])
+    await expect(editor.convert(svg(body))).rejects.toThrow();
 });

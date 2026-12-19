@@ -89,6 +89,8 @@ export type ParsedSvg = Drawing | { payload: string; preview: string };
 export interface Element extends Box, StrokeData {
   strokeWidth?: number;
   backgroundColor?: string;
+  opacity?: number;
+  strokeStyle?: "solid" | "dashed" | "dotted";
   type: Kind;
   index?: string | null;
   groupIds: string[];

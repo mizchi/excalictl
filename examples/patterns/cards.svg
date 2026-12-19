@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 230" stroke-width="2">
+  <rect width="100%" height="100%" fill="#fff"/>
+  <g id="deck" data-group="true">
+    <rect id="rear" x="91" y="49" width="214" height="140" transform="rotate(-14 198 119)" fill="#99f6e4" stroke="#0f766e"/>
+    <rect id="middle" x="105" y="49" width="214" height="140" transform="rotate(9 212 119)" fill="#c7d2fe" stroke="#4f46e5"/>
+    <rect id="front" x="93" y="40" width="214" height="140" fill="#fff" stroke="#334155"/>
+    <polygon id="stamp" points="134,62 149,77 134,92 119,77" transform="rotate(12 134 77)" fill="#fb923c" stroke="#c2410c"/>
+    <path id="lines" d="M163 72H259 M163 83H219 M119 112H280 M119 127H280 M119 142H236" stroke="#64748b" fill="none" stroke-width="4"/>
+    <path id="signature" d="M235 160Q261 133 250 152 T262 154 Q268 146 269 155 L284 151" stroke="#4f46e5" fill="none"/>
+  </g>
+</svg>

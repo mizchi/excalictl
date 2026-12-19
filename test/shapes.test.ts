@@ -1,6 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import { shapesToSvg, sceneToShapes, type Shape } from "../src/shapes.ts";
-import { parsePath } from "../src/path.ts";
+import { parsePath, subpaths, hasCurve } from "../src/path.ts";
 import { checkItems } from "../src/scene.ts";
 import { diagram, box } from "./diagram.ts";
 
@@ -229,7 +229,9 @@ test("組み直した矩形と有向辺を SVG に戻し、再現できないス
   expect(shapesToSvg(shapes)).toContain('data-edge="api-&gt;db"');
   Object.assign(scene.elements[0], { roughness: 1, locked: true, opacity: 50 });
   const warnings = sceneToShapes(scene).warnings.join();
-  for (const w of ["api: 手描き", "api: ロック", "api: 不透明度"]) expect(warnings).toContain(w);
+  for (const w of ["api: 手描き", "api: ロック"]) expect(warnings).toContain(w);
+  expect(warnings).not.toContain("api: 不透明度");
+  expect(shapesToSvg(sceneToShapes(scene).shapes)).toContain('opacity="0.5"');
   scene.elements[0].angle = 1;
   expect(() => sceneToShapes(scene)).toThrow(/回転/);
 });
@@ -293,7 +295,16 @@ test("手描き線と独立したテキストの位置、筆圧、グループ�
       type: "group",
       id: "g",
       children: [
-        { type: "text", id: "text", text: "注文 API", x: 50, y: 60, fontSize: 16, fill: "#123" },
+        {
+          type: "text",
+          id: "text",
+          text: "注文 API",
+          x: 70,
+          y: 60,
+          textAlign: "center",
+          fontSize: 16,
+          fill: "#123",
+        },
         {
           type: "group",
           id: "nested",
@@ -329,7 +340,7 @@ test("手描き線と独立したテキストの位置、筆圧、グループ�
   expect(result.warnings.join()).toContain("p: 通常 SVG");
   expect(result.warnings.join()).toContain("text: 文字の位置");
   const svg = shapesToSvg(result.shapes);
-  expect(svg).toContain('x="50" y="73.6" fill="#123"');
+  expect(svg).toContain('x="70" y="73.6" text-anchor="middle" fill="#123"');
   expect(svg).toContain('data-freedraw="pen" data-pressures="0 0.6 1"');
   data.elements.push({ ...box("late"), groupIds: ["nested", "g"] });
   expect(() => sceneToShapes(data)).toThrow(/グループ/);
@@ -451,4 +462,135 @@ test("形状ごとの座標とサイズの境界で生成範囲を決める", ()
     },
   ])
     expect(() => shapesToSvg([shape as Shape])).toThrow();
+});
+
+test("複合パスの暗黙の相対線と閉路後の移動を解釈する", () => {
+  const parts = subpaths("M10 20L50 25Z m3 4 5 6 m1 2Q60 10 20 30", "mark");
+  expect(parts[0].points).toEqual([
+    [10, 20],
+    [50, 25],
+    [10, 20],
+  ]);
+  expect(parts[1].points).toEqual([
+    [13, 24],
+    [18, 30],
+  ]);
+  expect(parts[2].d).toBe("M 19 32 Q 60 10 20 30");
+  expect(parts[2].points.at(-1)).toEqual([20, 30]);
+  const d = "M0 0L1 2 M20 40h20";
+  const svg = shapesToSvg([{ ...path, d, x: 5, y: 6 }]);
+  expect(svg).toContain('viewBox="-11 -10 72 72"');
+  expect(svg).toContain('d="' + d + '"');
+  expect(() => shapesToSvg([{ ...path, d, fill: "#abcdef" }])).toThrow(/塗り/);
+  expect(() =>
+    shapesToSvg([
+      { ...path, d },
+      { ...rect, id: path.id + ".2" },
+    ]),
+  ).toThrow(/重複/);
+  expect(() =>
+    shapesToSvg([
+      { ...rect, id: path.id + ".2" },
+      { ...path, d },
+    ]),
+  ).toThrow(/重複/);
+  expect(() => shapesToSvg([{ ...path, d: "M0 0L1 2".repeat(501) }])).toThrow(/上限/);
+  expect(() => shapesToSvg([{ ...path, d: ("M0 0" + "L1 2".repeat(255)).repeat(20) }])).toThrow(
+    /上限/,
+  );
+});
+
+test("回転を含む表示範囲と透明度、線種、文字の基準点を書き出す", () => {
+  const rotated = shapesToSvg([{ ...rect, rotation: 90, strokeStyle: "dotted", opacity: 29 }]);
+  expect(rotated).toContain('transform="rotate(90 60 42)"');
+  expect(rotated).toContain('stroke-dasharray="2 4"');
+  expect(rotated).toContain('opacity="0.29"');
+  const view = rotated
+    .match(/viewBox="([^"]+)"/)![1]
+    .split(" ")
+    .map(Number);
+  for (const [i, value] of [14, -24, 92, 132].entries()) expect(view[i]).toBeCloseTo(value);
+  expect(shapesToSvg([{ ...rect, strokeStyle: "dashed", opacity: 0 }])).toContain(
+    'opacity="0" stroke-dasharray="8 4"',
+  );
+  const text = { type: "text", id: "caption", text: "AB", x: 40, y: 50, fontSize: 20 } as const;
+  const right = shapesToSvg([{ ...text, textAlign: "right" }]);
+  expect(right).toContain('text-anchor="end"');
+  expect(right).toContain('viewBox="-16 34 72 52"');
+  const middle = shapesToSvg([{ ...text, textAlign: "center" }]);
+  expect(middle).toContain('text-anchor="middle"');
+  expect(middle).toContain('viewBox="4 34 72 52"');
+  for (const bad of [
+    { ...rect, rotation: Infinity },
+    { ...rect, rotation: 30, label: { text: "Hi" } },
+    { ...rect, strokeStyle: "double" },
+    { ...rect, opacity: -1 },
+    { ...rect, opacity: 101 },
+    { ...text, textAlign: "bottom" },
+  ])
+    expect(() => shapesToSvg([bad as Shape])).toThrow();
+});
+
+test("回転した接続先の輪郭を基準に矢印を検査する", () => {
+  const target = { ...box("b", 20), angle: Math.PI / 2 };
+  const arrow = {
+    ...box("a", 106),
+    type: "arrow",
+    y: 70,
+    start: { id: "b" },
+    points: [
+      [0, 0],
+      [45, 0],
+    ],
+  };
+  checkItems([target, arrow]);
+  expect(() => checkItems([target, { ...arrow, x: 126 }])).toThrow(/矢印の端/);
+});
+
+test("回転と線種を保持し、模様、ラベル接続と文字の不透明度の損失を通知する", () => {
+  const scene = diagram();
+  const [a, label] = scene.elements;
+  Object.assign(a, {
+    strokeStyle: "dashed",
+    opacity: 38,
+    angle: -Math.PI / 2,
+    fillStyle: "hachure",
+    backgroundColor: "#abc",
+  });
+  label.opacity = 65;
+  const { shapes, warnings } = sceneToShapes(scene);
+  expect(shapes[0]).toMatchObject({
+    type: "rectangle",
+    strokeStyle: "dashed",
+    opacity: 38,
+    rotation: -90,
+  });
+  const svg = shapesToSvg(shapes);
+  expect(svg).toContain("rotate(-90 70 70)");
+  expect(svg).toContain('stroke-dasharray="8 4"');
+  for (const loss of ["api: 破線", "塗り模様", "api.label: 不透明度", "api.label: 箱との接続"])
+    expect(warnings.join()).toContain(loss);
+  a.backgroundColor = "transparent";
+  expect(sceneToShapes(scene).warnings.join()).not.toContain("塗り模様");
+});
+
+test("直線と曲線を区別し、逆向きの大弧と縦方向に開いた塗りを復元する", () => {
+  expect(hasCurve("M0 0L2 3Z")).toBe(false);
+  expect(hasCurve("M0 0q1 3 2 5")).toBe(true);
+  const d = "M0 0 A50 50 0 1 0 0 50";
+  const arc = parse(d);
+  expect(arc.length).toBeGreaterThan(24);
+  expect(arc.at(-1)).toEqual([0, 50]);
+  const scene = diagram();
+  scene.elements = [
+    {
+      ...box("curve"),
+      type: "line",
+      strokeColor: "transparent",
+      backgroundColor: "#abc",
+      points: [...arc, [0, 0]],
+      customData: { excalictl: { d } },
+    },
+  ];
+  expect(sceneToShapes(scene).shapes[0]).toMatchObject({ type: "path", d });
 });

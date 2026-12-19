@@ -207,8 +207,13 @@ export function checkItems(items: unknown, native = false) {
           box && offset && shapes.includes(box.type) && range(box.width) && range(box.height),
           id + ": 接続先がありません",
         );
-        const x = e.x + offset[0] - box.x,
-          y = e.y + offset[1] - box.y;
+        // 回転前の図形の座標で、線の端から輪郭までの距離を調べる。
+        const dx = e.x + offset[0] - box.x - box.width / 2,
+          dy = e.y + offset[1] - box.y - box.height / 2;
+        const cos = Math.cos(box.angle ?? 0),
+          sin = Math.sin(box.angle ?? 0);
+        const x = box.width / 2 + dx * cos + dy * sin,
+          y = box.height / 2 + dy * cos - dx * sin;
         const gap =
           box.type === "diamond"
             ? (Math.abs((x * 2) / box.width - 1) + Math.abs((y * 2) / box.height - 1) - 1) /

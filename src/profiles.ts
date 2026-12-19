@@ -103,15 +103,36 @@ export function parseProfile({
   if (root.hasAttribute("data-d2-version") || root.classList.contains("flowchart"))
     return generatedDiagram(root);
   if (root.classList.contains("marks")) return chart(root);
-  // 通常 SVG が読める場合、編集可能な図形を優先する。
-  try {
-    const parsed = readSvg(source);
-    requireValue("items" in parsed, "通常の SVG を指定してください");
-    return parsed;
-  } catch (err) {
-    if (root.querySelector("text,metadata") || !root.querySelector("path")) throw err;
+  const asIcon = () => {
     const drawing: Drawing = { items: [], warnings: [], files: {} };
     icon(drawing, root, "icon", 0, 0, attr(root, "width"), attr(root, "height"));
     return drawing;
+  };
+  let parsed: Drawing;
+  try {
+    const drawing = readSvg(source);
+    requireValue("items" in drawing, "通常の SVG を指定してください");
+    parsed = drawing;
+  } catch (err) {
+    if (root.querySelector("text,metadata") || !root.querySelector("path")) throw err;
+    return asIcon();
   }
+  // import では寸法のある無名の複合アイコンの余白と線端を維持する。
+  if (
+    root.hasAttribute("width") &&
+    root.hasAttribute("height") &&
+    root.hasAttribute("viewBox") &&
+    !root.querySelector("[id],text") &&
+    [...root.querySelectorAll("path")].some((el) =>
+      /[Mm][^Mm]*[Mm]/.test(el.getAttribute("d") ?? ""),
+    )
+  ) {
+    try {
+      return asIcon();
+    } catch {
+      // アイコン限定の要素・寸法制限に合わなければ、検査済みの図形を使う。
+      return parsed;
+    }
+  }
+  return parsed;
 }

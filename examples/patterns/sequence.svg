@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 230" font-family="Helvetica, sans-serif" font-size="15" text-anchor="middle">
+  <rect width="100%" height="100%" fill="#fff"/>
+  <defs><marker id="tip" orient="auto" markerWidth="7" markerHeight="6" refX="7" refY="3"><path d="M0 0L7 3L0 6Z" fill="#334155"/></marker></defs>
+  <g data-node="client"><rect x="16" y="14" width="92" height="36" fill="#eef2ff" stroke="#4f46e5"/><text x="62" y="37" fill="#3730a3">Client</text></g>
+  <g data-node="api"><rect x="154" y="14" width="92" height="36" fill="#ccfbf1" stroke="#0f766e"/><text x="200" y="37" fill="#115e59">API</text></g>
+  <g data-node="db"><rect x="292" y="14" width="92" height="36" fill="#ffedd5" stroke="#c2410c"/><text x="338" y="37" fill="#9a3412">Store</text></g>
+  <path id="lifelines" d="M62 50V216 M200 50V216 M338 50V216" fill="none" stroke="#94a3b8" stroke-dasharray="2 4" stroke-width="2"/>
+  <rect id="work" x="195" y="83" width="10" height="114" fill="#99f6e4" stroke="#0f766e"/>
+  <rect id="query" x="333" y="121" width="10" height="38" fill="#fed7aa" stroke="#c2410c"/>
+  <g stroke="#334155" stroke-width="2" marker-end="url(#tip)">
+    <line id="get" x1="62" y1="83" x2="193" y2="83"/>
+    <line id="read" x1="205" y1="121" x2="331" y2="121"/>
+    <line id="result" x1="333" y1="159" x2="207" y2="159" stroke-dasharray="8 4"/>
+    <line id="reply" x1="195" y1="197" x2="64" y2="197" stroke-dasharray="8 4"/>
+  </g>
+  <g fill="#334155" font-size="14">
+    <text id="getLabel" x="128" y="75">GET /items</text>
+    <text id="readLabel" x="269" y="113">Read</text>
+    <text id="resultLabel" x="269" y="151">Rows</text>
+    <text id="replyLabel" x="128" y="189">200 OK</text>
+  </g>
+</svg>

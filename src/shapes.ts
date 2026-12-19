@@ -11,14 +11,21 @@ import {
   validText,
   validId,
 } from "./scene.ts";
-import { parsePath } from "./path.ts";
+import { parsePath, subpaths } from "./path.ts";
 
 type Vertex = readonly [number, number];
 interface Paint {
   id: string;
   stroke?: string;
   strokeWidth?: number;
+  strokeStyle?: Element["strokeStyle"];
+  /** Excalidraw と同じ 0〜100 の不透明度。 */
+  opacity?: number;
   fill?: string;
+}
+interface PaintedBox extends Paint, Box {
+  /** 中心を軸にした回転角（度）。 */
+  rotation?: number;
 }
 interface Caption {
   text: string;
@@ -26,8 +33,8 @@ interface Caption {
   fontSize?: number;
 }
 export type Shape =
-  | (Paint & Box & { type: "rectangle"; label?: Caption })
-  | (Paint & Box & { type: "ellipse" | "diamond" })
+  | (PaintedBox & { type: "rectangle"; label?: Caption })
+  | (PaintedBox & { type: "ellipse" | "diamond" })
   | (Paint & { type: "polygon" | "line"; points: readonly Vertex[] })
   | (Paint & { type: "arrow"; points: readonly Vertex[]; edge?: readonly [string, string] })
   | (Paint & { type: "path"; d: string; x?: number; y?: number })
@@ -46,22 +53,26 @@ export type Shape =
       x: number;
       y: number;
       text: string;
+      /** x は指定した揃え位置の座標。 */
+      textAlign?: Element["textAlign"];
       fontSize?: number;
       fill?: string;
     }
   | (Box & { type: "image"; dataURL: string })
   | { type: "group"; id: string; children: readonly Shape[] };
 
+const paintAttrs = "stroke strokeWidth fill opacity strokeStyle";
+const boxAttrs = "x y width height rotation " + paintAttrs;
 const attrs: Record<Shape["type"], string> = {
-  rectangle: "x y width height stroke strokeWidth fill label",
-  ellipse: "x y width height stroke strokeWidth fill",
-  diamond: "x y width height stroke strokeWidth fill",
+  rectangle: boxAttrs + " label",
+  ellipse: boxAttrs,
+  diamond: boxAttrs,
   image: "x y width height dataURL",
-  text: "x y text fontSize fill",
-  arrow: "points edge stroke strokeWidth fill",
-  polygon: "points stroke strokeWidth fill",
-  line: "points stroke strokeWidth fill",
-  path: "x y d stroke strokeWidth fill",
+  text: "x y text textAlign fontSize fill",
+  arrow: "points edge " + paintAttrs,
+  polygon: "points " + paintAttrs,
+  line: "points " + paintAttrs,
+  path: "x y d " + paintAttrs,
   freedraw: "points stroke strokeWidth pressures simulatePressure",
   group: "children",
 };
@@ -75,6 +86,7 @@ function caption(
   x: number,
   y: number,
   center = false,
+  align: Element["textAlign"] = center ? "center" : "left",
 ) {
   check(
     validText(text) &&
@@ -85,7 +97,9 @@ function caption(
       isColor(fill),
     id + ": 文字、色またはフォントサイズ",
   );
-  const anchor = center ? ' text-anchor="middle"' : "";
+  check(["left", "center", "right"].includes(align), id + ": 文字の揃え方が不正です");
+  const anchor =
+    align === "left" ? "" : align === "center" ? ' text-anchor="middle"' : ' text-anchor="end"';
   const baseline = y + (center ? 0.35 : 0.85) * fontSize;
   return `<text id="${id}" x="${x}" y="${baseline}"${anchor} fill="${fill}" font-family="Helvetica, Arial, sans-serif" font-size="${fontSize}">${escapeXml(text)}</text>`;
 }
@@ -137,6 +151,7 @@ export function shapesToSvg(shapes: readonly Shape[]): string {
       check(Array.isArray(s.children) && s.children.length > 0, id + ": 空のグループです");
       return `<g ${key} data-group="true">${s.children.map((child) => emit(child, depth + 1)).join("")}</g>`;
     }
+    let rotation = "";
     if ("width" in s) {
       const { x, y, width: w, height: h } = s;
       check(
@@ -148,8 +163,27 @@ export function shapesToSvg(shapes: readonly Shape[]): string {
           h <= 10000,
         id + ": 幅または高さ",
       );
-      include(x, y);
-      include(x + w, y + h);
+      if (s.type !== "image" && s.rotation !== undefined && s.rotation !== 0) {
+        const angle = (s.rotation * Math.PI) / 180;
+        check(
+          Number.isFinite(s.rotation) &&
+            Math.abs(angle) <= 7 &&
+            !(s.type === "rectangle" && s.label),
+          id + ": 回転角が不正またはラベル付きの矩形です",
+        );
+        const cx = x + w / 2,
+          cy = y + h / 2;
+        const cos = Math.abs(Math.cos(angle)),
+          sin = Math.abs(Math.sin(angle));
+        const rx = (cos * w + sin * h) / 2,
+          ry = (sin * w + cos * h) / 2;
+        include(cx - rx, cy - ry);
+        include(cx + rx, cy + ry);
+        rotation = ' transform="rotate(' + s.rotation + " " + cx + " " + cy + ')"';
+      } else {
+        include(x, y);
+        include(x + w, y + h);
+      }
       if (s.type === "image") {
         checkFiles({ [id]: { id, mimeType: "image/png", dataURL: s.dataURL, created: 0 } }, [
           { type: "image", fileId: id },
@@ -159,10 +193,12 @@ export function shapesToSvg(shapes: readonly Shape[]): string {
       boxes.add(id);
     }
     if (s.type === "text") {
-      const text = caption(s, id, s.x, s.y);
+      const text = caption(s, id, s.x, s.y, false, s.textAlign);
       const size = s.fontSize ?? 20;
-      include(s.x, s.y);
-      include(s.x + s.text.length * size, s.y + size);
+      const width = s.text.length * size;
+      const x = s.x - width * { left: 0, center: 0.5, right: 1 }[s.textAlign ?? "left"];
+      include(x, s.y);
+      include(x + width, s.y + size);
       return text;
     }
     const fill = "fill" in s ? s.fill : undefined;
@@ -174,15 +210,45 @@ export function shapesToSvg(shapes: readonly Shape[]): string {
       id + ": 線の色または幅",
     );
     padding = Math.max(padding, width);
-    const paint = `stroke="${stroke}" stroke-width="${width}" fill="${fill ?? "none"}"`;
+    let paint = `stroke="${stroke}" stroke-width="${width}" fill="${fill ?? "none"}"` + rotation;
+    if (s.type !== "freedraw") {
+      const opacity = s.opacity ?? 100;
+      check(
+        Number.isFinite(opacity) && opacity >= 0 && opacity <= 100,
+        id + ": 不透明度が不正です",
+      );
+      if (opacity !== 100) paint += ' opacity="' + opacity / 100 + '"';
+      const style = s.strokeStyle ?? "solid";
+      check(["solid", "dashed", "dotted"].includes(style), id + ": 線種が不正です");
+      if (style !== "solid")
+        paint += ' stroke-dasharray="' + (style === "dotted" ? "2 4" : "8 4") + '"';
+    }
     const style = `${key} ${paint}`;
     if (s.type === "path") {
       const dx = s.x ?? 0,
         dy = s.y ?? 0;
       check(coordinate(dx) && coordinate(dy), id + ": 平行移動");
-      const pts = parsePath(s.d, id);
-      vertices += pts.length;
-      for (const [a, b] of pts) include(a + dx, b + dy);
+      const paths = subpaths(s.d, id);
+      if (paths.length > 1) {
+        check(
+          (!s.fill || s.fill === "transparent") && stroke !== "transparent",
+          id + ": 塗りのない複合パスのみ対応しています",
+        );
+        count += paths.length - 1;
+        check(count <= 500, id + ": 図形数が上限を超えます");
+        for (const i of paths.keys()) {
+          const child = id + "." + (i + 1);
+          check(
+            simpleId(child) && !ids.has(child),
+            child + ": 分割後の ID が不正または重複しています",
+          );
+          ids.add(child);
+        }
+      }
+      for (const { points } of paths) {
+        vertices += points.length;
+        for (const [a, b] of points) include(a + dx, b + dy);
+      }
       const move = dx || dy ? ' transform="translate(' + dx + " " + dy + ')"' : "";
       return "<path " + style + move + ' d="' + escapeXml(s.d) + '"/>';
     }
@@ -313,9 +379,11 @@ export function sceneToShapes(scene: Scene): { shapes: Shape[]; warnings: string
   function project(e: Element): Shape {
     const { id, type, x, y, width, height } = e;
     const warn = (message: string) => warnings.push(id + ": " + message);
-    check(!e.angle, id + ": 回転した図形は通常 SVG に戻せません");
+    const box = type === "rectangle" || type === "ellipse" || type === "diamond";
+    check(!e.angle || (box && !labels.has(id)), id + ": この図形の回転は通常 SVG に戻せません");
     if (e.locked) warn("ロックは解除されます");
-    if (e.opacity !== 100) warn("不透明度を 100% にします");
+    if (e.opacity !== 100 && (type === "image" || type === "text" || type === "freedraw"))
+      warn("不透明度を 100% にします");
     if (type === "image") {
       check(
         Array.isArray(e.scale) && e.scale.every((n) => n === 1),
@@ -330,7 +398,18 @@ export function sceneToShapes(scene: Scene): { shapes: Shape[]; warnings: string
           ? "箱との接続を外し、文字の位置とフォントを近似します"
           : "文字の位置とフォントを近似します",
       );
-      return { type, id, x, y, text: e.text, fontSize: e.fontSize, fill: e.strokeColor };
+      const textAlign = e.textAlign ?? "left";
+      const anchor = x + width * { left: 0, center: 0.5, right: 1 }[textAlign];
+      return {
+        type,
+        id,
+        x: anchor,
+        y,
+        text: e.text,
+        textAlign,
+        fontSize: e.fontSize,
+        fill: e.strokeColor,
+      };
     }
     const stroke = { id, stroke: e.strokeColor, strokeWidth: e.strokeWidth };
     if (type === "freedraw") {
@@ -346,13 +425,21 @@ export function sceneToShapes(scene: Scene): { shapes: Shape[]; warnings: string
     if (
       e.roughness ||
       e.roundness ||
-      e.strokeStyle !== "solid" ||
       (e.fillStyle !== "solid" && e.backgroundColor !== "transparent")
     )
-      warn("手描きの揺れ、角丸、線種、塗り模様を省略します");
-    const paint = { ...stroke, fill: e.backgroundColor };
-    if (type === "rectangle") return { type, ...paint, x, y, width, height, label: labels.get(id) };
-    if (type === "ellipse" || type === "diamond") return { type, ...paint, x, y, width, height };
+      warn("手描きの揺れ、角丸、塗り模様を省略します");
+    if (e.strokeStyle !== "solid") warn("破線・点線の間隔を標準値で近似します");
+    const paint = {
+      ...stroke,
+      fill: e.backgroundColor,
+      ...(e.strokeStyle !== "solid" && { strokeStyle: e.strokeStyle }),
+      ...(e.opacity !== 100 && { opacity: e.opacity }),
+    };
+    if (box) {
+      const geom = { x, y, width, height, ...(e.angle && { rotation: (e.angle * 180) / Math.PI }) };
+      if (type === "rectangle") return { type, ...paint, ...geom, label: labels.get(id) };
+      return { type, ...paint, ...geom };
+    }
     const points = absolutePoints(e);
     if (type === "arrow") {
       const from = e.startBinding?.elementId,

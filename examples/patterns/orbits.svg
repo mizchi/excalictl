@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 230" stroke-width="2.5">
+  <rect width="100%" height="100%" fill="#fff"/>
+  <g id="orbits" data-group="true" fill="none">
+    <ellipse id="equator" cx="200" cy="115" rx="115" ry="42" stroke="#0f766e"/>
+    <ellipse id="ascending" cx="200" cy="115" rx="115" ry="42" transform="rotate(-60 200 115)" stroke="#4f46e5"/>
+    <ellipse id="descending" cx="200" cy="115" rx="115" ry="42" transform="rotate(60 200 115)" stroke="#e8790a"/>
+  </g>
+  <g id="dots" data-group="true" stroke="#fff">
+    <circle id="a" cx="315" cy="115" r="9" fill="#0f766e"/>
+    <circle id="b" cx="142.5" cy="214.59" r="9" fill="#4f46e5"/>
+    <circle id="c" cx="142.5" cy="15.41" r="9" fill="#e8790a"/>
+  </g>
+  <circle id="halo" cx="200" cy="115" r="27" fill="#4f46e5" opacity="0.14"/>
+  <circle id="core" cx="200" cy="115" r="14" fill="#312e81"/>
+</svg>

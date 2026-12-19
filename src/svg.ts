@@ -1,4 +1,4 @@
-import { hasCurve, parsePath } from "./path.ts";
+import { hasCurve, subpaths } from "./path.ts";
 import type { Item, ParsedSvg, Point, Label, Drawing } from "./types.ts";
 
 // 対角線が軸に平行で、互いの中点で交わる四角形だけを変換する。
@@ -129,8 +129,11 @@ export function readSvg(source: string): ParsedSvg {
       const what = at(el) + " @" + name;
       const sdkText =
         embedded && tag === "text" && ["style", "direction", "dominant-baseline"].includes(name);
+      const vectorStyle =
+        ["rect", "ellipse", "circle", "line", "polygon", "polyline", "path"].includes(tag) &&
+        (name === "opacity" || name === "stroke-dasharray");
       check(
-        allowed[tag].split(" ").includes(name) || common.includes(name) || sdkText,
+        allowed[tag].split(" ").includes(name) || common.includes(name) || sdkText || vectorStyle,
         what + " は許可されていません",
       );
       if (name === "style") check(/^white-space:\s*pre;?$/.test(value), what);
@@ -153,8 +156,12 @@ export function readSvg(source: string): ParsedSvg {
         );
       if (name === "transform")
         check(
-          embedded ? /^[\d ,.()e+\-a-z]+$/i.test(value) : /^translate\([^()]+\)$/.test(value),
-          what + ": translate のみ対応",
+          embedded
+            ? /^[\d ,.()e+\-a-z]+$/i.test(value)
+            : /^translate\([^()]+\)$/.test(value) ||
+                (["rect", "ellipse", "circle", "polygon"].includes(tag) &&
+                  /^rotate\([^()]+\)$/.test(value)),
+          what + ": 未対応の変換です",
         );
       if (name === "font-family") check(/^[\w\s,'"\u0080-\uffff-]{1,200}$/.test(value), what);
       if (name === "text-anchor") check(["start", "middle", "end"].includes(value), what);
@@ -185,7 +192,7 @@ export function readSvg(source: string): ParsedSvg {
   const length = (el: Element, key: string, fallback = 0) =>
     num((el.getAttribute(key) ?? String(fallback)).replace(/px$/, ""), at(el) + " @" + key);
   const shift = (el: Element): Point => {
-    if (!el.hasAttribute("transform")) return [0, 0];
+    if (!el.getAttribute("transform")?.startsWith("translate(")) return [0, 0];
     const p = numbers(el.getAttribute("transform")!.slice(10, -1), at(el));
     check(p.length <= 2, at(el) + ": translate");
     return [p[0], p[1] ?? 0];
@@ -200,7 +207,10 @@ export function readSvg(source: string): ParsedSvg {
   const view = root.getAttribute("viewBox");
   if (view || root.hasAttribute("width") || root.hasAttribute("height"))
     warn(root, "viewBox と余白は図形の範囲から再計算します");
-  const add = (el: Element, obj: Item) => {
+  let pointCount = 0;
+  const append = (el: Element, obj: Item) => {
+    pointCount += obj.points?.length ?? 0;
+    check(items.length < 500 && pointCount <= 5000, at(el) + ": 要素数または頂点数の上限超過");
     check(!names.has(obj.id), at(el) + ": 要素 ID の重複");
     for (let g = el.parentElement; g; g = g.parentElement) {
       if (g.hasAttribute("data-group")) (obj.groupIds ??= []).push(g.id);
@@ -221,6 +231,30 @@ export function readSvg(source: string): ParsedSvg {
     const style = (k: string, fallback: string) =>
       el.closest("[" + k + "]")?.getAttribute(k) ?? fallback;
     const [tx, ty] = shift(el);
+    const transform = attr("transform");
+    const add = (item: Item) => {
+      if (transform?.startsWith("rotate(")) {
+        check(
+          !container &&
+            (item.type === "rectangle" || item.type === "ellipse" || item.type === "diamond"),
+          at(el) + ": 回転は単独の矩形・楕円・ひし形のみ",
+        );
+        const args = numbers(transform.slice(7, -1), at(el));
+        check(
+          args.length === 1 || args.length === 3,
+          at(el) + ": rotate の引数は角度と任意の中心座標です",
+        );
+        const [deg, cx = 0, cy = 0] = args;
+        const angle = (deg * Math.PI) / 180;
+        check(Math.abs(angle) <= 7, at(el) + ": 回転角が範囲外です");
+        const u = item.x - dx + item.width! / 2 - cx,
+          v = item.y - dy + item.height! / 2 - cy;
+        item.x += u * (Math.cos(angle) - 1) - v * Math.sin(angle);
+        item.y += u * Math.sin(angle) + v * (Math.cos(angle) - 1);
+        item.angle = angle;
+      }
+      append(el, item);
+    };
     const x = dx + tx,
       y = dy + ty;
     if (tag === "defs") {
@@ -248,8 +282,20 @@ export function readSvg(source: string): ParsedSvg {
     const backgroundColor = color(style("fill", "black"));
     const width = num(style("stroke-width", "1").replace(/px$/, ""), at(el) + " stroke-width");
     const fontSize = num(style("font-size", "16").replace(/px$/, ""), at(el) + " font-size");
+    const opacity = num(attr("opacity") ?? "1", at(el) + " opacity");
+    check(opacity >= 0 && opacity <= 1, id + ": opacity が範囲外です");
+    const pattern = attr("stroke-dasharray");
+    let strokeStyle = "solid";
+    if (pattern !== null && pattern !== "none") {
+      const dash = numbers(pattern, id);
+      check(dash.length === 2 && dash[0] >= 0 && dash[1] > 0, id + ": 破線は線と間隔の 2 値のみ");
+      strokeStyle = dash[0] <= dash[1] ? "dotted" : "dashed";
+      warn(el, "破線・点線の間隔は Excalidraw の標準に合わせます");
+    }
     const commonShape = {
       id,
+      opacity: Number((opacity * 100).toPrecision(15)),
+      strokeStyle,
       strokeColor,
       strokeWidth: width,
       backgroundColor,
@@ -302,7 +348,7 @@ export function readSvg(source: string): ParsedSvg {
         id + ": 中央揃えの箱を指定してください",
       );
       warn(el, def.id + " の二重線、フォント、位置を標準の長方形と中央ラベルで近似します");
-      add(el, {
+      add({
         ...commonShape,
         type: "rectangle",
         x: x + bx,
@@ -340,7 +386,7 @@ export function readSvg(source: string): ParsedSvg {
       );
       const fileId = "png-" + all.indexOf(el);
       files[fileId] = { id: fileId, mimeType: "image/png", dataURL, created: 0 };
-      add(el, {
+      add({
         type: "image",
         id,
         x: x + length(el, "x"),
@@ -356,6 +402,8 @@ export function readSvg(source: string): ParsedSvg {
     if (tag === "rect") {
       if (
         !container &&
+        opacity === 1 &&
+        !transform?.startsWith("rotate(") &&
         attr("width") === "100%" &&
         attr("height") === "100%" &&
         backgroundColor === "#ffffff" &&
@@ -369,7 +417,7 @@ export function readSvg(source: string): ParsedSvg {
         return;
       }
       if (attr("rx") || attr("ry")) warn(el, "rx / ry の角丸を標準の丸みに近似します");
-      add(el, {
+      add({
         ...commonShape,
         ...container,
         type: "rectangle",
@@ -384,7 +432,7 @@ export function readSvg(source: string): ParsedSvg {
     if (tag === "ellipse" || tag === "circle") {
       const rx = length(el, tag === "circle" ? "r" : "rx"),
         ry = length(el, tag === "circle" ? "r" : "ry");
-      add(el, {
+      add({
         ...commonShape,
         type: "ellipse",
         x: x + length(el, "cx") - rx,
@@ -404,7 +452,7 @@ export function readSvg(source: string): ParsedSvg {
           (strokeColor !== "transparent" ? "。文字の縁取りは失われます" : ""),
       );
       // SDK が textAlign から左端を計算するため、x はアンカーのまま渡す。
-      add(el, {
+      add({
         type: "text",
         id,
         text,
@@ -435,15 +483,40 @@ export function readSvg(source: string): ParsedSvg {
         if (pts[0][0] === pts.at(-1)![0] && pts[0][1] === pts.at(-1)![1]) pts.pop();
         const box = diamond(pts);
         if (box && !style("marker-end", "")) {
-          add(el, { ...commonShape, type: "diamond", ...box, x: x + box.x, y: y + box.y });
+          add({ ...commonShape, type: "diamond", ...box, x: x + box.x, y: y + box.y });
           return;
         }
         pts.push(pts[0]);
       }
     } else if (tag === "path") {
-      // 単一のパスを編集可能な折れ線にする。
       const d = (attr("d") || "").trim();
-      pts = parsePath(d, at(el));
+      const parts = subpaths(d, at(el));
+      if (parts.length > 1) {
+        check(
+          backgroundColor === "transparent" &&
+            strokeColor !== "transparent" &&
+            !style("marker-end", "") &&
+            !el.hasAttribute("data-edge"),
+          at(el) + ": 塗りまたは矢印がある複合パスには対応していません",
+        );
+        warn(el, "複合パスを " + parts.length + " 本の線に分割してグループにします");
+        for (const [i, part] of parts.entries()) {
+          const [u, v] = part.points[0];
+          add({
+            ...commonShape,
+            id: id + "." + (i + 1),
+            type: "line",
+            x: x + u,
+            y: y + v,
+            groupIds: [id],
+            points: part.points.map(([a, b]) => [a - u, b - v]),
+            ...(hasCurve(part.d) && { customData: { excalictl: { d: part.d } } }),
+          });
+        }
+        if (hasCurve(d)) warn(el, "曲線を折れ線で近似します");
+        return;
+      }
+      pts = parts[0].points;
       if (hasCurve(d)) warn(el, "曲線を折れ線で近似します");
     } else fail(at(el) + ": 変換できません");
     check(pts.length >= 2, at(el) + ": 線の点が不足しています");
@@ -453,6 +526,8 @@ export function readSvg(source: string): ParsedSvg {
       const simulation = attr("data-freedraw");
       check(
         (simulation === "simulate" || simulation === "pen") &&
+          opacity === 1 &&
+          strokeStyle === "solid" &&
           !marker &&
           !edge &&
           strokeColor !== "transparent" &&
@@ -468,7 +543,7 @@ export function readSvg(source: string): ParsedSvg {
         const coords = pts.map((p) => p[i]);
         return Math.max(...coords) - Math.min(...coords);
       };
-      add(el, {
+      add({
         ...commonShape,
         type: "freedraw",
         x: x + u,
@@ -526,7 +601,7 @@ export function readSvg(source: string): ParsedSvg {
       line.start = { id: pair[0] };
       line.end = { id: pair[1] };
     }
-    add(el, line);
+    add(line);
   };
   walk(root, 0, 0, 0);
   return { items, warnings, files };
