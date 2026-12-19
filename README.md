@@ -98,14 +98,16 @@ try {
 
 ```sh
 just check
+just typecheck
 just test
 just build
 just mutate
 ```
 
-- `just check` は Vite+ の `vp check` で書式、lint、型を検査する。`just test` は `vp test run` で単体テストと Chromium・CLI の結合テストを実行する。
+- `just check` は [Vite+ の `vp check`](https://viteplus.dev/guide/check) で書式、lint、型を検査する。型検査だけなら `just typecheck`（`pnpm run typecheck`）を使う。どちらも Vite+ 同梱の tsrs で、実装と [公開 API の型テスト](test/api.mts) を検査する。
+- `just test` は `vp test run` で単体テストと Chromium・CLI の結合テストを実行する。
 - `just build` は `vp pack` で実装と型宣言を `dist/` に生成する。配布用のアーカイブは `pnpm pack` で作る。チェックアウトから開発中の CLI を試すときは `just cli` を使う。
-- `just mutate` は [mizchi/mutator](https://github.com/mizchi/mutator) と Vite+ を使い、[対象の設定](mutator.config.ts) にある配置、シーン検査、差分とマージ、Mermaid / D2 への書き出しを検査する。各変異は [単体テスト](vitest.mutation.ts) に直接読み込ませる。別プロセスの CLI と Chromium 内の SDK・SVG 処理はこのスコアに含まない。
+- `just mutate` は [mizchi/mutator](https://github.com/mizchi/mutator) と Vite+ を使い、[対象の設定](mutator.config.ts) にある配置、シーン検査、差分とマージ、Mermaid / D2 への書き出しを検査する。変異の型検査にも tsrs を使う。各変異は [単体テスト](vitest.mutation.ts) に直接読み込ませる。別プロセスの CLI と Chromium 内の SDK・SVG 処理はこのスコアに含まない。
 
 ```sh
 just mutate --include src/layout.ts

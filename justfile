@@ -7,7 +7,10 @@ test:
     pnpm test
 
 check:
-    pnpm check
+    pnpm run check
+
+typecheck:
+    pnpm run typecheck
 
 cli *args:
     node src/cli.mjs {{args}}

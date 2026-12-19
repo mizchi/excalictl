@@ -24,6 +24,7 @@
   "scripts": {
     "test": "vp test run",
     "check": "vp check",
+    "typecheck": "vp check --no-fmt --no-lint",
     "build": "vp pack",
     "prepack": "pnpm run build",
     "mutate": "mutator"
@@ -38,7 +39,6 @@
   "devDependencies": {
     "@mizchi/mutator": "0.5.9",
     "@types/node": "24.19.5",
-    "typescript": "6.0.3",
     "vite-plus": "1.8.0"
   },
   "engines": {

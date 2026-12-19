@@ -31,7 +31,8 @@ jobs:
           cache: pnpm
       - &install
         run: pnpm install --frozen-lockfile
-      - run: pnpm run check
+      - name: Check formatting, lint and types with Vite+ and tsrs
+        run: pnpm run check
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test
       - run: pnpm run build

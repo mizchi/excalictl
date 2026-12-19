@@ -3,12 +3,15 @@ import { openEditor, type Editor, type Operation } from "excalictl";
 // @ts-expect-error A move requires both offsets.
 export const invalidMove: Operation = ["move", "api", 40];
 
+// @ts-expect-error A placement requires a supported direction.
+export const invalidDirection: Operation = ["place", "db", "rigth-of", "api", 80];
+
 export async function change(source: string) {
-  const ops: Operation[] = [
+  const ops = [
     ["move", "api", 40, 0],
     ["text", "db", "PostgreSQL"],
     ["insert", "api->db", "cache", "Redis"],
-  ];
+  ] satisfies readonly Operation[];
 
   const editor = await openEditor();
   try {
