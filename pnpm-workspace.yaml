@@ -1,2 +1,5 @@
 allowBuilds:
   esbuild: false
+
+# Mutator が間接依存の TypeScript を拾わず、Vite+ 同梱の tsrs を使うようにする。
+extendNodePath: false

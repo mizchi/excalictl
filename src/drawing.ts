@@ -1,4 +1,4 @@
-import type { Point, Label, Item, Box } from "./types.ts";
+import type { Point, Label, Item, Box, SceneSdk } from "./types.ts";
 export function requireValue(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Error(message);
 }
@@ -89,4 +89,21 @@ export function line(id: string, points: Point[], start?: string | null, end?: s
     strokeWidth: 2,
     ...(start && end && { start: { id: start }, end: { id: end } }),
   };
+}
+
+// SDK は接続計算の後に両端を 0.5 ずつずらす。繰り返し変換で縮まないよう
+// 接続情報だけを採用し、ルートは入力した頂点をそのまま使う。
+export function createElements(items: Item[], sdk: SceneSdk) {
+  const arrows = new Map(items.filter((e) => e.type === "arrow").map((e) => [e.id, e]));
+  const elements = sdk.convertToExcalidrawElements(
+    items.map((item) => (item.type === "freedraw" ? sdk.restoreElements([item], null)[0] : item)),
+    { regenerateIds: false },
+  );
+  for (const element of elements) {
+    if (element.type !== "arrow") continue;
+    const route = arrows.get(element.id);
+    requireValue(route?.points, element.id + ": 接続の頂点がありません");
+    element.points = route.points;
+  }
+  return elements;
 }

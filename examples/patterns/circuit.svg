@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 230" stroke-width="3">
+  <rect width="100%" height="100%" fill="#fff"/>
+  <path id="pins" d="M164 55V24 m24 31V24 m24 31V24 m24 31V24 M164 175V206 m24 -31V206 m24 -31V206 m24 -31V206" stroke="#94a3b8" fill="none"/>
+  <path id="inputs" d="M140 79H108L75 46H38 M140 103H77 M140 127H77 M140 151H108L75 184H38" fill="none" stroke="#0f766e"/>
+  <path id="outputs" d="M260 79H292L325 46H362 M260 103H323 M260 127H323 M260 151H292L325 184H362" fill="none" stroke="#4f46e5"/>
+  <g id="left" data-group="true" stroke="#0f766e" fill="#ccfbf1">
+    <circle id="in1" cx="38" cy="46" r="6"/><circle id="in2" cx="77" cy="103" r="6"/>
+    <circle id="in3" cx="77" cy="127" r="6"/><circle id="in4" cx="38" cy="184" r="6"/>
+  </g>
+  <g id="right" data-group="true" stroke="#4f46e5" fill="#eef2ff">
+    <circle id="out1" cx="362" cy="46" r="6"/><circle id="out2" cx="323" cy="103" r="6"/>
+    <circle id="out3" cx="323" cy="127" r="6"/><circle id="out4" cx="362" cy="184" r="6"/>
+  </g>
+  <rect id="chip" x="140" y="55" width="120" height="120" fill="#1e293b" stroke="#0f172a"/>
+  <rect id="die" x="158" y="73" width="84" height="84" fill="#334155" stroke="#64748b" stroke-width="1"/>
+  <text id="name" x="200" y="122" font-family="Helvetica, sans-serif" text-anchor="middle" font-size="22" fill="#fff">CPU</text>
+  <circle id="pin1" cx="150" cy="65" r="3" fill="#99f6e4"/>
+</svg>

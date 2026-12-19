@@ -4,10 +4,17 @@ import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import type { Scene, SourceResult, Result, Operation } from "./types.ts";
 import { check, maxBytes } from "./scene.ts";
-import { openEditor, diffScenes, mergeScenes, graphSource } from "./index.ts";
+import {
+  openEditor,
+  diffScenes,
+  mergeScenes,
+  graphSource,
+  sceneToShapes,
+  shapesToSvg,
+} from "./index.ts";
 
 const usage =
-  "lint IN | validate IN | convert IN OUT | edit IN OUT --text ID=TEXT [--profile compact|import] | diff BASE NEXT | merge BASE LEFT RIGHT OUT | patch IN OPS.json OUT | layout IN OUT.svg | sync ORIGINAL.svg EDITED OUT.svg [--strict]";
+  "lint IN | validate IN | convert IN OUT [--plain] | edit IN OUT --text ID=TEXT [--profile compact|import] | diff BASE NEXT | merge BASE LEFT RIGHT OUT | patch IN OPS.json OUT | layout IN OUT.svg | sync ORIGINAL.svg EDITED OUT.svg [--strict]";
 
 function readInput(input: string, keepBom = false) {
   const file = statSync(input);
@@ -23,7 +30,12 @@ export async function main(args = process.argv.slice(2)) {
   const { positionals, values } = parseArgs({
     args,
     allowPositionals: true,
-    options: { text: { type: "string" }, strict: { type: "boolean" }, profile: { type: "string" } },
+    options: {
+      text: { type: "string" },
+      strict: { type: "boolean" },
+      profile: { type: "string" },
+      plain: { type: "boolean" },
+    },
   });
   const [action, ...paths] = positionals;
   if (action === "help") {
@@ -51,6 +63,10 @@ export async function main(args = process.argv.slice(2)) {
   );
   const out = ["convert", "edit", "merge"].includes(command) || editing ? paths.pop() : undefined;
   const graph = command === "convert" && out?.match(/\.(mmd|d2)$/)?.[1];
+  check(
+    !values.plain || (command === "convert" && out?.endsWith(".svg")),
+    "--plain は convert IN OUT.svg のみ指定できます",
+  );
   if (out)
     check(
       graph || /\.(?:svg|excalidraw)$/.test(out),
@@ -89,10 +105,18 @@ export async function main(args = process.argv.slice(2)) {
       } else result = await editor.convert(source, { profile, text });
       warnings.push(...result.warnings);
     }
-    const sourceText =
+    let sourceText =
       graph && (graph === "d2" || graph === "mmd") && result && "elements" in result
         ? graphSource(result.elements, graph)
         : undefined;
+    if (values.plain && result && "elements" in result) {
+      const { shapes, warnings: losses } = sceneToShapes(JSON.parse(result.json));
+      sourceText = shapesToSvg(shapes);
+      const readback = await editor.convert(sourceText);
+      warnings.push(...losses, ...readback.warnings.filter((w) => !warnings.includes(w)));
+      if (result.fidelity === "rasterized") readback.fidelity = "rasterized";
+      result = readback;
+    }
     if (graph)
       warnings.push(
         "graph: 箱の ID、ラベル、接続を出力します。配置、書式、グループ、辺の ID、編集履歴は失われます",
@@ -121,6 +145,12 @@ export async function main(args = process.argv.slice(2)) {
       JSON.stringify(
         {
           out,
+          fidelity:
+            "fidelity" in result
+              ? result.fidelity === "exact" && warnings.length
+                ? "approximate"
+                : result.fidelity
+              : undefined,
           quality,
           warnings,
           boxes,

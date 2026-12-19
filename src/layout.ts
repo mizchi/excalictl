@@ -227,3 +227,5 @@ export function plan(boxes: LayoutBox[], links: Edge[], ops: readonly Operation[
   }
   return { nodes, edges, texts, moved, warnings };
 }
+
+export { coord as isCoordinate, name as isNodeId, content as isLabel };

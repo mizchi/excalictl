@@ -1,5 +1,5 @@
 import type { Element, Rename, SceneSdk, Scene, Operation, Item, Point } from "./types.ts";
-import { requireValue as check, box, label, line } from "./drawing.ts";
+import { requireValue as check, box, label, line, createElements } from "./drawing.ts";
 import { plan, routeBoxes } from "./layout.ts";
 
 export function rename(elements: Element[], change: Rename, sdk: SceneSdk) {
@@ -116,9 +116,7 @@ export function patchScene(
       return item;
     });
   if (skeleton.length) {
-    const fragment = sdk.convertToExcalidrawElements([...skeleton, ...routes], {
-      regenerateIds: false,
-    });
+    const fragment = createElements([...skeleton, ...routes], sdk);
     for (const e of fragment) {
       if (e.type === "text") {
         e.id = e.containerId + ".label";
@@ -130,19 +128,7 @@ export function patchScene(
     }
     for (const e of fragment) {
       if (e.type === "arrow") {
-        // SDK は接続時に始点を少しずらす。絶対位置を保ったまま先頭を [0,0] に戻す。
-        check(e.points, e.id + ": 接続の頂点がありません");
-        const [dx, dy] = e.points[0];
-        const x = e.x + dx,
-          y = e.y + dy;
-        const points: Point[] = e.points.map(([px, py]) => [px - dx, py - dy]);
-        const span = (axis: 0 | 1) => {
-          const values = points.map((p) => p[axis]);
-          return Math.max(...values) - Math.min(...values);
-        };
-        const width = span(0),
-          height = span(1);
-        const { startBinding, endBinding } = e;
+        const { x, y, width, height, points, startBinding, endBinding } = e;
         const origin = edges.get(e.id)!.original;
         if (origin) {
           const template = old.get(origin)!;

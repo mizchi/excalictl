@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 230" font-family="Helvetica, sans-serif" font-size="15">
+  <rect width="100%" height="100%" fill="#fff"/>
+  <g id="ring" data-group="true" stroke="#fff" stroke-width="4">
+    <path id="fifty" d="M123 23 A92 92 0 0 1 123 207 L123 170 A55 55 0 0 0 123 60 Z" fill="#4f46e5"/>
+    <path id="thirty" d="M123 207 A92 92 0 0 1 35.5 86.57 L70.69 98 A55 55 0 0 0 123 170 Z" fill="#0d9488"/>
+    <path id="twenty" d="M35.5 86.57 A92 92 0 0 1 123 23 L123 60 A55 55 0 0 0 70.69 98 Z" fill="#f59e0b"/>
+  </g>
+  <text id="total" x="123" y="125" font-size="30" text-anchor="middle" fill="#1e293b">100%</text>
+  <g fill="#334155">
+    <rect id="key1" x="248" y="70" width="12" height="12" fill="#4f46e5"/>
+    <text id="a" x="272" y="82">Core</text><text id="ap" x="374" y="82" text-anchor="end">50%</text>
+    <rect id="key2" x="248" y="109" width="12" height="12" fill="#0d9488"/>
+    <text id="b" x="272" y="121">Edge</text><text id="bp" x="374" y="121" text-anchor="end">30%</text>
+    <rect id="key3" x="248" y="148" width="12" height="12" fill="#f59e0b"/>
+    <text id="c" x="272" y="160">Other</text><text id="cp" x="374" y="160" text-anchor="end">20%</text>
+  </g>
+</svg>

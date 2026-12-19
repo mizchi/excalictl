@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 230" font-family="Helvetica, sans-serif" text-anchor="middle" font-size="15">
+  <rect width="100%" height="100%" fill="#fff"/>
+  <defs><marker id="tip" orient="auto" markerWidth="7" markerHeight="6" refX="7" refY="3"><path d="M0 0L7 3L0 6Z" fill="#334155"/></marker></defs>
+  <g data-node="input"><rect x="12" y="93" width="84" height="44" stroke="#475569" fill="#f1f5f9" stroke-width="2"/><text x="54" y="120" fill="#334155">Request</text></g>
+  <polygon id="gate" points="188,61 242,115 188,169 134,115" stroke="#4f46e5" fill="#eef2ff" stroke-width="2"/>
+  <g data-node="hit"><rect x="278" y="16" width="106" height="44" stroke="#0f766e" fill="#ccfbf1" stroke-width="2"/><text x="331" y="43" fill="#115e59">Return</text></g>
+  <g data-node="miss"><rect x="278" y="170" width="106" height="44" stroke="#c2410c" fill="#ffedd5" stroke-width="2"/><text x="331" y="197" fill="#9a3412">Fetch</text></g>
+  <g stroke="#334155" stroke-width="2" fill="none" marker-end="url(#tip)">
+    <line data-edge="input-&gt;gate" x1="102" y1="115" x2="128" y2="115"/>
+    <polyline data-edge="gate-&gt;hit" points="188,55 188,38 272,38"/>
+    <polyline data-edge="gate-&gt;miss" points="188,175 188,192 272,192"/>
+  </g>
+  <text id="question" x="188" y="120" fill="#3730a3">Cached?</text>
+  <text id="yes" x="227" y="28" fill="#0f766e" font-size="13">Yes</text>
+  <text id="no" x="227" y="182" fill="#c2410c" font-size="13">No</text>
+</svg>

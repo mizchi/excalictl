@@ -1,5 +1,5 @@
 import type { SceneSdk, Scene, Rename, Item, Element } from "./types.ts";
-import { requireValue as check } from "./drawing.ts";
+import { createElements, requireValue as check } from "./drawing.ts";
 import { rename } from "./patch-scene.ts";
 
 export { parseProfile } from "./profiles.ts";
@@ -32,8 +32,7 @@ export async function render({
   }
   const appState = { viewBackgroundColor: "#ffffff", ...scene?.appState };
   check(scene || items, "シーンまたは図形が必要です");
-  const elements =
-    scene?.elements ?? sdk.convertToExcalidrawElements(items!, { regenerateIds: false });
+  const elements = scene?.elements ?? createElements(items!, sdk);
   const adjustments = [];
   if (!scene) {
     // SDK がラベルに割り当てた乱数 ID を初回のみ安定化する。既存シーンの ID は保存する。

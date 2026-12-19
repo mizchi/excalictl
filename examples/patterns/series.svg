@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 230" font-family="Helvetica, sans-serif" font-size="13">
+  <rect width="100%" height="100%" fill="#fff"/>
+  <text id="heading" x="28" y="30" font-size="18" fill="#0f172a">Throughput</text>
+  <text id="unit" x="371" y="29" text-anchor="end" fill="#64748b">req / s</text>
+  <path id="grid" d="M30 55 H370 M30 95 H370 M30 135 H370" fill="none" stroke="#cbd5e1" stroke-dasharray="2 4"/>
+  <path id="area" d="M30 150 C80 150 85 95 130 113 S200 150 240 90 S315 102 370 53 V175 H30 Z" fill="#2dd4bf" opacity="0.22"/>
+  <path id="trend" d="M30 150 C80 150 85 95 130 113 S200 150 240 90 S315 102 370 53" fill="none" stroke="#0f766e" stroke-width="3"/>
+  <line id="target" x1="30" y1="95" x2="370" y2="95" stroke-dasharray="8 4" stroke-width="2" stroke="#c2410c"/>
+  <text id="targetLabel" x="32" y="85" fill="#9a3412">Target</text>
+  <circle id="current" cx="370" cy="53" r="6" fill="#0f766e" stroke="#fff" stroke-width="2"/>
+  <path id="axis" d="M30 175H370" fill="none" stroke="#64748b"/>
+  <g fill="#475569" text-anchor="middle">
+    <text id="start" x="35" y="202">00:00</text>
+    <text id="middle" x="200" y="202">12:00</text>
+    <text id="end" x="365" y="202">24:00</text>
+  </g>
+</svg>

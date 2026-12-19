@@ -1,3 +1,4 @@
+import { parsePath } from "./path.ts";
 import type { Element, Item, Point, Scene } from "./types.ts";
 type Candidate = Item &
   Partial<Element> & {
@@ -39,7 +40,7 @@ export function decode(payload: string): unknown {
 
 const range = (n: unknown, min = -50000, max = 50000): n is number =>
   typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
-const validId = (id: unknown): id is string =>
+export const validId = (id: unknown): id is string =>
   typeof id === "string" &&
   /^[\w.-]{1,120}(?:->[\w.-]{1,120})?$/.test(id) &&
   !(id in Object.prototype);
@@ -48,7 +49,7 @@ const color = (s: unknown) =>
 const point = (p: unknown): p is Point =>
   Array.isArray(p) && p.length === 2 && p.every((v) => range(v));
 const shapes = ["rectangle", "ellipse", "diamond"];
-const types = [...shapes, "line", "arrow", "text", "image"];
+const types = [...shapes, "line", "arrow", "text", "image", "freedraw"];
 function keys(
   value: unknown,
   allowed: string,
@@ -63,6 +64,7 @@ const base =
 const extra: Record<string, string> = {
   image: "fileId status scale crop",
   text: "fontSize fontFamily text textAlign verticalAlign containerId originalText autoResize lineHeight",
+  freedraw: "points pressures simulatePressure lastCommittedPoint",
   line: "points lastCommittedPoint startBinding endBinding startArrowhead endArrowhead elbowed",
 };
 
@@ -92,7 +94,7 @@ export function checkScene(scene: unknown): asserts scene is Scene {
   checkItems(scene.elements, true);
 }
 
-// 画像は自前でラスタライズした小さな PNG のみ。元 SVG は埋め込まない。
+// 画像は小さな PNG のみ。元 SVG は埋め込まない。
 export function checkFiles(files: unknown, items: unknown): asserts files is Scene["files"] {
   check(
     Array.isArray(items) && files && typeof files === "object" && !Array.isArray(files),
@@ -159,16 +161,32 @@ export function checkItems(items: unknown, native = false) {
           (!native || (point(e.scale) && e.scale.every((v) => Math.abs(v) === 1))),
         id + ": 未対応の画像です",
       );
-    if (line) {
+    if (line || type === "freedraw") {
       check(
         Array.isArray(e.points) &&
           e.points.length >= 2 &&
-          e.points.length <= 256 &&
+          e.points.length <= (type === "freedraw" ? 5000 : 256) &&
           e.points.every(point) &&
           e.points[0].every((v: number) => v === 0) &&
           e.points.some((p: Point) => p[0] || p[1]),
         id + ": points",
       );
+      if (type === "freedraw") {
+        check(
+          typeof e.simulatePressure === "boolean" &&
+            Array.isArray(e.pressures) &&
+            (e.pressures.length === e.points.length ||
+              (e.simulatePressure && !e.pressures.length)) &&
+            e.pressures.every((p) => range(p, 0, 1)) &&
+            e.lastCommittedPoint == null,
+          id + ": 筆圧が不正です",
+        );
+      }
+      if (type === "line" && e.customData !== undefined) {
+        keys(e.customData, "excalictl", id);
+        keys(e.customData.excalictl, "d", id);
+        parsePath(e.customData.excalictl.d, id);
+      }
       pointCount += e.points.length;
       check(pointCount <= 5000, "頂点数の上限超過");
     }
@@ -189,8 +207,13 @@ export function checkItems(items: unknown, native = false) {
           box && offset && shapes.includes(box.type) && range(box.width) && range(box.height),
           id + ": 接続先がありません",
         );
-        const x = e.x + offset[0] - box.x,
-          y = e.y + offset[1] - box.y;
+        // 回転前の図形の座標で、線の端から輪郭までの距離を調べる。
+        const dx = e.x + offset[0] - box.x - box.width / 2,
+          dy = e.y + offset[1] - box.y - box.height / 2;
+        const cos = Math.cos(box.angle ?? 0),
+          sin = Math.sin(box.angle ?? 0);
+        const x = box.width / 2 + dx * cos + dy * sin,
+          y = box.height / 2 + dy * cos - dx * sin;
         const gap =
           box.type === "diamond"
             ? (Math.abs((x * 2) / box.width - 1) + Math.abs((y * 2) / box.height - 1) - 1) /
@@ -200,7 +223,11 @@ export function checkItems(items: unknown, native = false) {
       }
       continue;
     }
-    keys(e, base + " " + (line ? extra.line : (extra[type] ?? "")), id);
+    keys(
+      e,
+      base + (type === "line" ? " customData " : " ") + (line ? extra.line : (extra[type] ?? "")),
+      id,
+    );
     check(
       e.link == null && e.frameId == null && !e.isDeleted && !e.elbowed,
       id + ": link / frame / deleted / elbowed は未対応です",
@@ -302,3 +329,5 @@ export function checkItems(items: unknown, native = false) {
     }
   }
 }
+
+export { color as isColor, keys as checkKeys };

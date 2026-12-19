@@ -20,7 +20,15 @@ export interface Binding {
   gap: number;
 }
 export type Point = [number, number];
-export type Kind = "rectangle" | "ellipse" | "diamond" | "text" | "arrow" | "line" | "image";
+export type Kind =
+  | "rectangle"
+  | "ellipse"
+  | "diamond"
+  | "text"
+  | "arrow"
+  | "line"
+  | "freedraw"
+  | "image";
 export interface PngFile {
   id: string;
   mimeType: "image/png";
@@ -35,7 +43,12 @@ export interface Label {
   originalText?: string;
 }
 
-export interface Item {
+interface StrokeData {
+  pressures?: number[];
+  simulatePressure?: boolean;
+  customData?: { excalictl: { d: string } };
+}
+export interface Item extends StrokeData {
   id: string;
   type: Kind;
   x: number;
@@ -66,13 +79,18 @@ export interface Item {
   status?: "saved";
 }
 export interface Drawing {
+  rasterized?: boolean;
   items: Item[];
   files: Record<string, PngFile>;
   warnings: string[];
 }
 export type ParsedSvg = Drawing | { payload: string; preview: string };
 
-export interface Element extends Box {
+export interface Element extends Box, StrokeData {
+  strokeWidth?: number;
+  backgroundColor?: string;
+  opacity?: number;
+  strokeStyle?: "solid" | "dashed" | "dotted";
   type: Kind;
   index?: string | null;
   groupIds: string[];
@@ -110,7 +128,9 @@ export interface Quality {
   total: number;
   images: string[];
 }
+export type Fidelity = "exact" | "approximate" | "rasterized";
 export interface Result {
+  fidelity: Fidelity;
   svg: string;
   json: string;
   elements: Element[];
@@ -141,7 +161,10 @@ export interface SyncOptions {
   profile?: "compact";
 }
 export interface Editor {
-  lint(input: string, options?: ConvertOptions): Promise<Pick<Result, "quality" | "warnings">>;
+  lint(
+    input: string,
+    options?: ConvertOptions,
+  ): Promise<Pick<Result, "quality" | "warnings" | "fidelity">>;
   convert(input: string, options?: ConvertOptions): Promise<Result>;
   patch(
     input: string,
@@ -162,6 +185,7 @@ export interface Rename {
 }
 // Chromium で呼び出す SDK のうち、この変換経路で使用する範囲。
 export interface SceneSdk {
+  restoreElements(items: Item[], localElements: null): Element[];
   convertToExcalidrawElements(
     items: (Item | Pick<Item, "x" | "y" | "type" | "text" | "fontFamily" | "fontSize">)[],
     options?: { regenerateIds: boolean },
