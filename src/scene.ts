@@ -1,12 +1,20 @@
+import type { Element, Item, Point, Scene } from "./types.ts";
+type Candidate = Item &
+  Partial<Element> & {
+    verticalAlign?: string;
+    scale?: Point;
+    lineHeight?: number;
+  };
+
 import { inflateSync } from "node:zlib";
 
 export const maxBytes = 2 * 1024 * 1024;
-export function check(ok, message) {
+export function check(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Error(message);
 }
 
 // v2 の payload は JSON 自体も 1 文字 1 バイト。解凍サイズを SDK に渡す前に制限する。
-export function decode(payload) {
+export function decode(payload: string): unknown {
   try {
     const bytes = Buffer.from(payload, "base64");
     check(bytes.toString("base64") === payload, "base64");
@@ -23,43 +31,52 @@ export function decode(payload) {
     const raw = envelope.compressed ? inflateSync(data, { maxOutputLength: maxBytes }) : data;
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw));
   } catch (err) {
-    throw new Error("metadata payload を読めません: " + err.message);
+    throw new Error(
+      "metadata payload を読めません: " + (err instanceof Error ? err.message : String(err)),
+    );
   }
 }
 
-const range = (n, min = -50000, max = 50000) => Number.isFinite(n) && n >= min && n <= max;
-const validId = (id) =>
+const range = (n: unknown, min = -50000, max = 50000): n is number =>
+  typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
+const validId = (id: unknown): id is string =>
   typeof id === "string" &&
   /^[\w.-]{1,120}(?:->[\w.-]{1,120})?$/.test(id) &&
   !(id in Object.prototype);
-const color = (s) => typeof s === "string" && /^(?:#[\da-f]{3}|#[\da-f]{6}|transparent)$/i.test(s);
-const point = (p) => Array.isArray(p) && p.length === 2 && p.every((v) => range(v));
+const color = (s: unknown) =>
+  typeof s === "string" && /^(?:#[\da-f]{3}|#[\da-f]{6}|transparent)$/i.test(s);
+const point = (p: unknown): p is Point =>
+  Array.isArray(p) && p.length === 2 && p.every((v) => range(v));
 const shapes = ["rectangle", "ellipse", "diamond"];
 const types = [...shapes, "line", "arrow", "text", "image"];
-const keys = (value, allowed, where) => {
+function keys(
+  value: unknown,
+  allowed: string,
+  where: string,
+): asserts value is Record<string, unknown> {
   check(value && typeof value === "object" && !Array.isArray(value), where);
   for (const key of Object.keys(value))
     check(allowed.split(" ").includes(key), where + ": 未対応の属性 " + key);
-};
+}
 const base =
   "id type x y width height angle strokeColor backgroundColor fillStyle strokeWidth strokeStyle roughness opacity groupIds frameId index roundness seed version versionNonce isDeleted boundElements updated link locked";
-const extra = {
+const extra: Record<string, string> = {
   image: "fileId status scale crop",
   text: "fontSize fontFamily text textAlign verticalAlign containerId originalText autoResize lineHeight",
   line: "points lastCommittedPoint startBinding endBinding startArrowhead endArrowhead elbowed",
 };
 
-export function validText(s) {
+export function validText(s: unknown): s is string {
   return (
     typeof s === "string" &&
-    s.trim() &&
+    s.trim().length > 0 &&
     s.length <= 2048 &&
     !/[^\t\n\u0020-\ufffd]/.test(s) &&
     s.isWellFormed()
   );
 }
 
-export function checkScene(scene) {
+export function checkScene(scene: unknown): asserts scene is Scene {
   keys(scene, "type version source files appState elements", "scene");
   check(scene.type === "excalidraw" && scene.version === 2, "Excalidraw v2 のみ対応しています");
   checkFiles(scene.files ?? {}, scene.elements);
@@ -76,25 +93,29 @@ export function checkScene(scene) {
 }
 
 // 画像は自前でラスタライズした小さな PNG のみ。元 SVG は埋め込まない。
-export function checkFiles(files, items) {
+export function checkFiles(files: unknown, items: unknown): asserts files is Scene["files"] {
   check(
     Array.isArray(items) && files && typeof files === "object" && !Array.isArray(files),
     "files",
   );
-  const ids = new Set(items.filter((e) => e.type === "image").map((e) => e.fileId));
+  const ids = new Set<string>();
+  for (const item of items) {
+    if (item?.type !== "image") continue;
+    check(validId(item.fileId), "PNG の ID が不正です");
+    ids.add(item.fileId);
+  }
   check(ids.size === Object.keys(files).length && ids.size <= 32, "PNG の欠落、余剰または上限超過");
   for (const id of ids) {
-    const file = files[id];
+    const file = (files as Record<string, unknown>)[id];
+    keys(file, "id mimeType created dataURL", id);
     check(
-      validId(id) &&
-        file?.id === id &&
+      file.id === id &&
         file.mimeType === "image/png" &&
         Number.isSafeInteger(file.created) &&
         typeof file.dataURL === "string" &&
         file.dataURL.startsWith("data:image/png;base64,"),
       "未対応の PNG です",
     );
-    keys(file, "id mimeType created dataURL", id);
     const data = file.dataURL.slice(22);
     const bytes = Buffer.from(data, "base64");
     check(
@@ -109,15 +130,17 @@ export function checkFiles(files, items) {
   }
 }
 
-export function checkItems(items, native = false) {
+export function checkItems(items: unknown, native = false) {
   check(
     Array.isArray(items) && items.length && items.length <= 500,
     "要素数は 1〜500 にしてください",
   );
-  const byId = new Map(items.map((e) => [e.id, e]));
+  // 入力はこのループで検証するまで、任意属性を持つ候補として扱う。
+  const candidates = items as Candidate[];
+  const byId = new Map(candidates.map((e) => [e.id, e]));
   check(byId.size === items.length, "ID が重複しています");
   let pointCount = 0;
-  for (const e of items) {
+  for (const e of candidates) {
     const { id, type } = e;
     const line = type === "arrow" || type === "line";
     check(validId(id) && types.includes(type), "未対応の図形または ID: " + type + " " + id);
@@ -142,8 +165,8 @@ export function checkItems(items, native = false) {
           e.points.length >= 2 &&
           e.points.length <= 256 &&
           e.points.every(point) &&
-          e.points[0].every((v) => v === 0) &&
-          e.points.some((p) => p[0] || p[1]),
+          e.points[0].every((v: number) => v === 0) &&
+          e.points.some((p: Point) => p[0] || p[1]),
         id + ": points",
       );
       pointCount += e.points.length;
@@ -159,10 +182,13 @@ export function checkItems(items, native = false) {
       for (const [ref, offset] of [
         [e.start, e.points?.[0]],
         [e.end, e.points?.at(-1)],
-      ]) {
+      ] as const) {
         if (!ref) continue;
         const box = byId.get(ref.id);
-        check(shapes.includes(box?.type), id + ": 接続先がありません");
+        check(
+          box && offset && shapes.includes(box.type) && range(box.width) && range(box.height),
+          id + ": 接続先がありません",
+        );
         const x = e.x + offset[0] - box.x,
           y = e.y + offset[1] - box.y;
         const gap =
@@ -184,8 +210,8 @@ export function checkItems(items, native = false) {
       id + ": 寸法または角度",
     );
     check(
-      ["solid", "hachure", "cross-hatch", "zigzag"].includes(e.fillStyle) &&
-        ["solid", "dotted", "dashed"].includes(e.strokeStyle),
+      ["solid", "hachure", "cross-hatch", "zigzag"].includes(e.fillStyle ?? "") &&
+        ["solid", "dotted", "dashed"].includes(e.strokeStyle ?? ""),
       id + ": スタイル",
     );
     check(
@@ -209,15 +235,16 @@ export function checkItems(items, native = false) {
           range(e.lineHeight, 0.1, 5) &&
           Number.isInteger(e.fontFamily) &&
           range(e.fontFamily, 1, 11) &&
-          ["left", "center", "right"].includes(e.textAlign) &&
-          ["top", "middle", "bottom"].includes(e.verticalAlign) &&
+          ["left", "center", "right"].includes(e.textAlign ?? "") &&
+          ["top", "middle", "bottom"].includes(e.verticalAlign ?? "") &&
           typeof e.autoResize === "boolean",
         id + ": 書式",
       );
       if (e.containerId != null) {
         const box = byId.get(e.containerId);
         check(
-          shapes.includes(box?.type) &&
+          box &&
+            shapes.includes(box.type) &&
             box.boundElements?.some((b) => b.id === id && b.type === type),
           id + ": ラベルの接続が不正です",
         );
@@ -249,7 +276,8 @@ export function checkItems(items, native = false) {
         const box = byId.get(b.elementId);
         check(
           type === "arrow" &&
-            shapes.includes(box?.type) &&
+            box &&
+            shapes.includes(box.type) &&
             box.boundElements?.some((v) => v.id === id && v.type === type) &&
             range(b.gap, 0) &&
             range(b.focus, -1, 1) &&

@@ -1,13 +1,15 @@
-import { requireValue as check, box, label, line } from "./drawing.mjs";
-import { plan, routeBoxes } from "./layout.mjs";
+import type { Element, Rename, SceneSdk, Scene, Operation, Item, Point } from "./types.ts";
+import { requireValue as check, box, label, line } from "./drawing.ts";
+import { plan, routeBoxes } from "./layout.ts";
 
-export function rename(elements, change, sdk) {
+export function rename(elements: Element[], change: Rename, sdk: SceneSdk) {
   const { id, text } = change;
   const index = elements.findIndex(
     (e) => e.type === "text" && (e.id === id || e.containerId === id),
   );
   if (index < 0) throw new Error(id + ": 編集対象の文字がありません");
   const old = elements[index];
+  check(old.text && old.textAlign, id + ": 文字または揃え位置がありません");
   const box = elements.find((e) => e.id === old.containerId);
   if (
     old.locked ||
@@ -35,24 +37,29 @@ export function rename(elements, change, sdk) {
 }
 
 // SDK で追加分と変更する辺だけを組み立て、既存シーンのスタイルと編集履歴を残す。
-export function patchScene({ scene, ops }, sdk) {
+export function patchScene(
+  { scene, ops }: { scene: Scene; ops: readonly Operation[] },
+  sdk: SceneSdk,
+) {
   const { elements } = scene;
   const old = new Map(elements.map((e) => [e.id, e]));
   const boxes = elements.filter((e) => ["rectangle", "ellipse", "diamond"].includes(e.type));
   const links = elements
     .filter((e) => e.type === "arrow" && e.startBinding && e.endBinding)
-    .map((e) => ({ id: e.id, from: e.startBinding.elementId, to: e.endBinding.elementId }));
+    .map((e) => ({ id: e.id, from: e.startBinding!.elementId, to: e.endBinding!.elementId }));
   const { nodes, edges, texts, moved, warnings } = plan(boxes, links, ops);
-  const changed = new Map(),
-    deleted = new Set(),
-    extra = [];
-  const editable = (e) =>
+  const changed = new Map<string, Partial<Element>>(),
+    deleted = new Set<string>(),
+    extra: Element[] = [];
+  function editable(e: Element | undefined): asserts e is Element {
+    check(e, "接続された図形がありません");
     check(
       !e.locked && !e.angle && !e.groupIds.length,
       e.id + ": ロック・回転・グループは GUI で編集してください",
     );
+  }
   for (const id of moved) {
-    const b = nodes.get(id);
+    const b = nodes.get(id)!;
     if (b.added) {
       check(!old.has(id) && !old.has(id + ".label"), id + ": ID が重複しています");
       continue;
@@ -73,18 +80,20 @@ export function patchScene({ scene, ops }, sdk) {
     }
   }
 
-  const routes = [],
-    endpoints = new Set();
+  const routes: Item[] = [],
+    endpoints = new Set<string>();
   for (const edge of edges.values()) {
     if (!edge.dirty) continue;
     const arrow = old.get(edge.original ?? edge.id);
     editable(arrow);
-    const a = nodes.get(edge.from),
-      b = nodes.get(edge.to);
+    check(arrow.points, arrow.id + ": 接続の頂点がありません");
+    const a = nodes.get(edge.from)!,
+      b = nodes.get(edge.to)!;
     for (const n of [a, b]) {
       if (!n.added) {
-        editable(n);
-        check(n.type === "rectangle", n.id + ": 接続変更は長方形のみ対応しています");
+        const original = old.get(n.id);
+        editable(original);
+        check(original.type === "rectangle", n.id + ": 接続変更は長方形のみ対応しています");
       }
       endpoints.add(n.id);
     }
@@ -96,14 +105,14 @@ export function patchScene({ scene, ops }, sdk) {
     }
     const via = edge.original
       ? []
-      : arrow.points.slice(1, -1).map(([x, y]) => [x + arrow.x, y + arrow.y]);
+      : arrow.points.slice(1, -1).map(([x, y]): Point => [x + arrow.x, y + arrow.y]);
     routes.push(line(edge.id, routeBoxes(a, b, via), a.id, b.id));
   }
   const skeleton = [...nodes.values()]
     .filter((b) => b.added || endpoints.has(b.id))
     .map((b) => {
       const item = box(b.id, b.x, b.y, b.width, b.height);
-      if (b.added) item.label = label(texts.get(b.id), 18);
+      if (b.added) item.label = label(texts.get(b.id)!, 18);
       return item;
     });
   if (skeleton.length) {
@@ -114,26 +123,29 @@ export function patchScene({ scene, ops }, sdk) {
       if (e.type === "text") {
         e.id = e.containerId + ".label";
         const parent = fragment.find((b) => b.id === e.containerId);
-        parent.boundElements.find((r) => r.type === "text").id = e.id;
+        const ref = parent?.boundElements?.find((r) => r.type === "text");
+        check(ref, e.id + ": ラベルの接続がありません");
+        ref.id = e.id;
       }
     }
     for (const e of fragment) {
       if (e.type === "arrow") {
         // SDK は接続時に始点を少しずらす。絶対位置を保ったまま先頭を [0,0] に戻す。
+        check(e.points, e.id + ": 接続の頂点がありません");
         const [dx, dy] = e.points[0];
         const x = e.x + dx,
           y = e.y + dy;
-        const points = e.points.map(([px, py]) => [px - dx, py - dy]);
-        const span = (axis) => {
+        const points: Point[] = e.points.map(([px, py]) => [px - dx, py - dy]);
+        const span = (axis: 0 | 1) => {
           const values = points.map((p) => p[axis]);
           return Math.max(...values) - Math.min(...values);
         };
         const width = span(0),
           height = span(1);
         const { startBinding, endBinding } = e;
-        const origin = edges.get(e.id).original;
+        const origin = edges.get(e.id)!.original;
         if (origin) {
-          const template = old.get(origin);
+          const template = old.get(origin)!;
           extra.push({
             ...template,
             id: e.id,
@@ -152,7 +164,7 @@ export function patchScene({ scene, ops }, sdk) {
           check(e.width === b.width && e.height === b.height, e.id + ": 文字が箱に収まりません");
         extra.push(e);
       } else if (deleted.size) {
-        const refs = old.get(e.id).boundElements ?? [];
+        const refs = old.get(e.id)!.boundElements ?? [];
         const keep = refs.filter((r) => !deleted.has(r.id));
         const fresh = (e.boundElements ?? []).filter((r) => !old.has(r.id));
         if (keep.length !== refs.length || fresh.length)
@@ -162,7 +174,7 @@ export function patchScene({ scene, ops }, sdk) {
   }
   scene.elements = elements
     .filter((e) => !deleted.has(e.id))
-    .map((e) => (changed.has(e.id) ? sdk.newElementWith(e, changed.get(e.id)) : e));
+    .map((e) => (changed.has(e.id) ? sdk.newElementWith(e, changed.get(e.id)!) : e));
   for (const e of extra) {
     delete e.index;
     scene.elements.push(e);

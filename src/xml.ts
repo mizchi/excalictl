@@ -1,6 +1,7 @@
-import { parseXml, requireValue as check } from "./drawing.mjs";
+export type Attributes = Record<string, string | number | null>;
+import { parseXml, requireValue as check } from "./drawing.ts";
 
-export const escapeXml = (text) =>
+export const escapeXml = (text: string | number) =>
   String(text)
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
@@ -15,7 +16,7 @@ const tags = new Set(
     "linearGradient radialGradient stop pattern clipPath mask style filter feDropShadow"
   ).split(" "),
 );
-function localCss(value) {
+function localCss(value: string) {
   const rest = value
     .replace(/url\(\s*#[\w.-]+\s*\)/gi, "")
     .replace(/url\("data:application\/font-woff;base64,d09GRg[A-Za-z0-9+/=]+"\)/g, "")
@@ -26,9 +27,9 @@ function localCss(value) {
   );
 }
 
-export function staticRoot(source, nested = false) {
+export function staticRoot(source: string, nested = false) {
   const root = parseXml(source.replace(/^\uFEFF/, ""));
-  const ids = new Set();
+  const ids = new Set<string>();
   for (const el of [root, ...root.querySelectorAll("*")]) {
     const icon = el.localName === "image" && !nested;
     check(tags.has(el.localName) || icon, "未対応の要素 " + el.localName);
@@ -56,11 +57,19 @@ export function staticRoot(source, nested = false) {
 }
 
 // 文書構造の判定は DOMParser に任せる。走査は検証済みノードと原文中の位置を対応付けるためだけに行う。
-export function sourceEditor(source, root) {
+export function sourceEditor(source: string, root: Element) {
   const elements = [root, ...root.querySelectorAll("*")];
-  const spans = new Map(),
-    stack = [],
-    edits = [];
+  interface Span {
+    tag: string;
+    raw: string;
+    start: number;
+    end: number;
+    openEnd: number;
+    close?: number;
+  }
+  const spans = new Map<Element, Span>(),
+    stack: Span[] = [],
+    edits: { start: number; end: number; value: string }[] = [];
   const token =
     /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<(\/?)([\w.-]+)(?:[^"'>]|"[^"]*"|'[^']*')*>/g;
   for (const match of source.matchAll(token)) {
@@ -86,15 +95,15 @@ export function sourceEditor(source, root) {
     }
   }
   check(spans.size === elements.length && !stack.length, "XML の位置を特定できません");
-  const edit = (start, end, value) => edits.push({ start, end, value });
-  const attrs = (el, changes, copy = false) => {
-    const { start, raw } = spans.get(el);
+  const edit = (start: number, end: number, value: string) => edits.push({ start, end, value });
+  const attrs = (el: Element, changes: Attributes, copy = false) => {
+    const { start, raw } = spans.get(el)!;
     const pending = new Map(Object.entries(changes));
     const updated = raw.replace(
       /(\s+)([^\s=]+)(\s*=\s*)(["'])(.*?)\4/gs,
       (original, space, key, eq, q) => {
         if (!pending.has(key)) return original;
-        const value = pending.get(key);
+        const value = pending.get(key)!;
         pending.delete(key);
         if (value === null) return "";
         if (el.getAttribute(key) === String(value)) return original;
@@ -109,21 +118,21 @@ export function sourceEditor(source, root) {
     if (!copy && raw !== out) edit(start, start + raw.length, out);
     return out;
   };
-  const content = (el, text) => {
-    const span = spans.get(el);
+  const content = (el: Element, text: string) => {
+    const span = spans.get(el)!;
     check(
       el.localName === "text" && span.close && [...el.childNodes].every((n) => n.nodeType === 3),
       "単純な text 要素のみ変更できます",
     );
     if (text !== el.textContent) edit(span.openEnd, span.close, escapeXml(text));
   };
-  const append = (el, xml) => {
-    const at = spans.get(el).close;
+  const append = (el: Element, xml: string) => {
+    const at = spans.get(el)!.close;
     check(at !== undefined, "空タグには追加できません");
     edit(at, at, xml);
   };
-  const after = (el, xml) => {
-    const at = spans.get(el).end;
+  const after = (el: Element, xml: string) => {
+    const at = spans.get(el)!.end;
     edit(at, at, xml);
   };
   const finish = () => {

@@ -1,7 +1,8 @@
-export function requireValue(ok, message) {
+import type { Point, Label, Item, Box } from "./types.ts";
+export function requireValue(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Error(message);
 }
-export const number = (s) => {
+export const number = (s: unknown) => {
   requireValue(
     typeof s === "string" &&
       /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(s) &&
@@ -10,19 +11,19 @@ export const number = (s) => {
   );
   return +s;
 };
-export const attr = (el, key) => number(el.getAttribute(key));
-export function translation(el) {
-  const match = /^translate\(([^()]+)\)$/.exec(el.getAttribute("transform"));
+export const attr = (el: Element, key: string) => number(el.getAttribute(key));
+export function translation(el: Element): Point {
+  const match = /^translate\(([^()]+)\)$/.exec(el.getAttribute("transform") ?? "");
   requireValue(match, "translate(x y) が必要です");
   const xy = match[1]
     .trim()
     .split(/[\s,]+/)
     .map(number);
   requireValue(xy.length === 2, "座標は 2 個必要です");
-  return xy;
+  return [xy[0], xy[1]];
 }
 
-export function parseXml(source) {
+export function parseXml(source: string) {
   requireValue(
     !/<!DOCTYPE|<!ENTITY|<\?(?!xml\s)|payload-start/i.test(source),
     "未対応の XML または埋め込みデータ",
@@ -41,7 +42,7 @@ export function parseXml(source) {
     );
     if (!["text", "tspan", "style", "title", "desc"].includes(el.localName)) {
       requireValue(
-        ![...el.childNodes].some((n) => [3, 4].includes(n.nodeType) && n.textContent.trim()),
+        ![...el.childNodes].some((n) => [3, 4].includes(n.nodeType) && n.textContent?.trim()),
         "未処理の文字列があります",
       );
     }
@@ -50,8 +51,19 @@ export function parseXml(source) {
 }
 
 export const ink = "#1e1e1e";
-export const label = (text, fontSize = 20) => ({ text, fontSize, fontFamily: 2, strokeColor: ink });
-export const box = (id, x, y, width, height) => ({
+export const label = (text: string, fontSize = 20): Label => ({
+  text,
+  fontSize,
+  fontFamily: 2,
+  strokeColor: ink,
+});
+export const box = (
+  id: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): Item & Box => ({
   id,
   type: "rectangle",
   x,
@@ -64,7 +76,7 @@ export const box = (id, x, y, width, height) => ({
   roughness: 0,
   strokeWidth: 2,
 });
-export function line(id, points, start, end) {
+export function line(id: string, points: Point[], start?: string | null, end?: string): Item {
   const [x, y] = points[0];
   return {
     id,
@@ -75,6 +87,6 @@ export function line(id, points, start, end) {
     strokeColor: ink,
     roughness: 0,
     strokeWidth: 2,
-    ...(start && { start: { id: start }, end: { id: end } }),
+    ...(start && end && { start: { id: start }, end: { id: end } }),
   };
 }

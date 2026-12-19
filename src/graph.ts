@@ -1,13 +1,14 @@
-import { check } from "./scene.mjs";
+import type { Element } from "./types.ts";
+import { check } from "./scene.ts";
 
 // ラベル付きの箱と、有向辺だけの図を原稿へ戻す。記法ごとの制御文字や未接続の要素は拒否する。
-export function graphSource(elements, format) {
+export function graphSource(elements: Element[], format: "mmd" | "d2") {
   const mmd = format === "mmd";
   const output = [mmd ? "flowchart TD" : "direction: down"];
   const arrows = elements.filter((e) => e.type === "arrow");
   const captions = new Set(arrows.map((e) => e.id + ".caption"));
-  const boxes = new Set();
-  const labels = new Map();
+  const boxes = new Set<string>();
+  const labels = new Map<string, string>();
   for (const e of elements) {
     if (e.type === "text") {
       check(
@@ -15,7 +16,7 @@ export function graphSource(elements, format) {
         e.id + ": 独立した文字やラベルの重複は出力できません",
       );
       check(
-        /^[\p{L}\p{N}\p{M} .!?()+,。、（）ー・＿-]+$/u.test(e.originalText),
+        e.originalText && /^[\p{L}\p{N}\p{M} .!?()+,。、（）ー・＿-]+$/u.test(e.originalText),
         e.id + ": ラベルに未対応の記号があります",
       );
       labels.set(e.containerId, e.originalText);
@@ -41,7 +42,7 @@ export function graphSource(elements, format) {
     const a = e.startBinding?.elementId,
       b = e.endBinding?.elementId;
     check(
-      boxes.has(a) && boxes.has(b) && !e.startArrowhead && e.endArrowhead,
+      a && b && boxes.has(a) && boxes.has(b) && !e.startArrowhead && e.endArrowhead,
       e.id + ": 有向辺の接続が必要です",
     );
     const caption = labels.get(e.id + ".caption");

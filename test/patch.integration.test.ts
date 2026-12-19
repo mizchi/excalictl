@@ -1,14 +1,15 @@
-import { test, before, after } from "node:test";
+import type { Editor, Operation } from "../src/types.ts";
+import { test, beforeAll, afterAll } from "vite-plus/test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { openEditor } from "../src/index.mjs";
+import { openEditor } from "../src/index.ts";
 
 const root = resolve(import.meta.dirname, "..");
-const sample = (name) => readFileSync(resolve(root, "examples", name), "utf8");
-const wrap = (body) =>
+const sample = (name: string) => readFileSync(resolve(root, "examples", name), "utf8");
+const wrap = (body: string) =>
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 300">' + body + "</svg>";
 const boxes = `<g data-node="api" transform="translate(40 60)"><rect width="120" height="60"/><text x="60" y="35">API</text></g>
 <g data-node="db" transform="translate(490 60)"><rect width="120" height="60"/><text x="60" y="35">DB</text></g>
@@ -21,19 +22,19 @@ const fancy =
 <style>.label { fill: url(#ink); }</style>
 <text id='foo' class="label" x = '2' y="8">元&amp;図</text>`).replaceAll("\n", "\r\n") +
   "\r\n";
-const ops = [
+const ops: Operation[] = [
   ["move", "api", 40, 0],
   ["text", "db", "PostgreSQL"],
   ["insert", "api->db", "cache", "Redis"],
 ];
-let editor;
-before(async () => {
+let editor: Editor;
+beforeAll(async () => {
   editor = await openEditor();
 });
-after(async () => {
+afterAll(async () => {
   await editor?.close();
 });
-const patch = (s, ops, options) => editor.patch(s, ops, options);
+const patch: Editor["patch"] = (s, ops, options) => editor.patch(s, ops, options);
 
 test("原本の BOM・CRLF・実体参照・コメント・CSS・グラデーションをそのまま残す", async () => {
   for (const raw of [fancy, source, sample("loop.svg"), sample("loop.compact.svg")]) {
@@ -53,14 +54,14 @@ test("移動・改名・挿入をまとめて適用し、両端を接続し直�
   const reloaded = await editor.convert(a.svg);
   const arrows = reloaded.elements.filter((e) => e.type === "arrow");
   assert.deepEqual(
-    arrows.map((e) => [e.startBinding.elementId, e.endBinding.elementId]),
+    arrows.map((e) => [e.startBinding?.elementId, e.endBinding?.elementId]),
     [
       ["api", "cache"],
       ["cache", "db"],
     ],
   );
-  assert.equal(reloaded.elements.find((e) => e.containerId === "db").text, "PostgreSQL");
-  assert.ok(reloaded.elements.find((e) => e.id === "cache").x > 200);
+  assert.equal(reloaded.elements.find((e) => e.containerId === "db")!.text, "PostgreSQL");
+  assert.ok(reloaded.elements.find((e) => e.id === "cache")!.x > 200);
   assert.equal((await patch(a.svg, [])).svg, a.svg);
 });
 
@@ -71,7 +72,12 @@ test("制約は宣言順に依存しない。固定の箱を避け、明示し�
 <rect id="wall" x="190" y="50" width="100" height="40"/>
 <path data-edge="a->b"/>`);
   const result = await patch(input, [], { layout: true });
-  const node = (r, id) => r.boxes.find((e) => e.id === id);
+  const node = (r: Awaited<ReturnType<Editor["patch"]>>, id: string) => {
+    assert.ok("boxes" in r);
+    const b = r.boxes.find((e) => e.id === id);
+    assert.ok(b);
+    return b;
+  };
   assert.equal(node(result, "b").x, 190);
   assert.ok(Math.abs(node(result, "b").y - 50) >= 40);
   assert.equal(node(result, "c").y, node(result, "b").y + 80);
@@ -94,8 +100,10 @@ test("壊れた操作、危険な入力、循環、同名 ID、複雑なラベ�
     ["move", "api", 999999, 0],
     ["unknown", "api"],
     ["text", "db", ""],
-  ])
+  ]) {
+    // @ts-expect-error JavaScript から型に合わない操作が来ても実行時に拒否する。
     await assert.rejects(patch(source, [op]));
+  }
   for (const raw of [
     "<script/>",
     '<g onclick="x"/>',
@@ -123,14 +131,15 @@ test("ネイティブシーンの編集はラベルと矢印の参照を保持�
   const orig = await editor.convert(source);
   for (const raw of [orig.json, orig.svg]) {
     const noEdit = await patch(raw, []);
+    assert.ok("json" in noEdit);
     assert.equal(raw.startsWith("{") ? noEdit.json : noEdit.svg, raw);
     const applied = await patch(raw, ops);
     const scene = await editor.convert(applied.svg);
     assert.deepEqual(scene.warnings, []);
-    assert.equal(scene.elements.find((e) => e.id === "api").x, 80);
-    assert.equal(scene.elements.find((e) => e.containerId === "db").text, "PostgreSQL");
+    assert.equal(scene.elements.find((e) => e.id === "api")!.x, 80);
+    assert.equal(scene.elements.find((e) => e.containerId === "db")!.text, "PostgreSQL");
     assert.deepEqual(
-      scene.elements.filter((e) => e.type === "arrow").map((e) => e.endBinding.elementId),
+      scene.elements.filter((e) => e.type === "arrow").map((e) => e.endBinding?.elementId),
       ["cache", "db"],
     );
   }
@@ -138,13 +147,13 @@ test("ネイティブシーンの編集はラベルと矢印の参照を保持�
 
 test("CLI は警告時の --strict と既存ファイルを保護し、失敗時に途中結果を書かない", (t) => {
   const dir = mkdtempSync(resolve(tmpdir(), "excalictl-patch-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const run = (...args) =>
+  t.onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const run = (...args: string[]) =>
     spawnSync(process.execPath, [resolve(root, "src/cli.mjs"), ...args], {
       cwd: dir,
       encoding: "utf8",
     });
-  const file = (name) => resolve(dir, name);
+  const file = (name: string) => resolve(dir, name);
   writeFileSync(file("in.svg"), fancy);
   writeFileSync(file("ops.json"), "[]");
   const empty = run("patch", "in.svg", "ops.json", "copy.svg", "--strict");
@@ -166,17 +175,19 @@ test("相対配置の SVG はそのまま変換でき、compact・シーンと�
   const a = await editor.convert(compact, { profile: "compact" });
   const left = a.elements.find((e) => e.id === "a");
   const right = a.elements.find((e) => e.id === "b");
+  assert.ok(left && right);
   assert.equal(right.x, left.x + left.width + 80);
-  const ops = [
+  const ops: Operation[] = [
     ["add", "c", "C", "below", "b", 48],
     ["place", "a", "left-of", "b", 110],
   ];
   const b = await patch(a.json, ops);
-  assert.equal(b.elements.find((e) => e.id === "c").y, right.y + right.height + 48);
-  assert.equal(b.elements.find((e) => e.id === "a").x, left.x - 30);
+  assert.ok("elements" in b);
+  assert.equal(b.elements.find((e) => e.id === "c")!.y, right.y + right.height + 48);
+  assert.equal(b.elements.find((e) => e.id === "a")!.x, left.x - 30);
   const normal = await patch(source, [["add", "c", "C", "below", "api", 48]]);
   const c = await editor.convert(normal.svg);
-  assert.equal(c.elements.find((e) => e.id === "c").y, 168);
+  assert.equal(c.elements.find((e) => e.id === "c")!.y, 168);
 });
 
 test("原本で外部のフォントや入れ子の実行要素を許可しない", async () => {
@@ -199,6 +210,7 @@ test("原本と編集後のシーンを照合し、改名と移動だけを原�
   assert.ok(back.svg.includes("<!-- 編集メモ -->\r\n<defs>"));
   assert.ok(back.svg.includes("translate(60 60)"));
   assert.ok(back.svg.includes(">Web</text>"));
+  assert.ok("json" in revised);
   const changed = JSON.parse(revised.json);
   changed.elements[0].backgroundColor = "#ffc";
   await assert.rejects(editor.sync(raw, JSON.stringify(changed)), /backgroundColor/);

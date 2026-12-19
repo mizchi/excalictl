@@ -4,7 +4,7 @@ SVG と Excalidraw の図を検査して、要素 ID ごとに編集するロー
 
 ## 手元で試す
 
-Node.js 24.11 以上、pnpm 12、just を使う。初回の `just setup` で依存と Playwright の Chromium を用意する。以降はリポジトリのルートで実行する。
+Node.js 24.11 以上、pnpm 12、just を使う。初回の `just setup` で依存と Playwright の Chromium を用意し、配布用のファイルをビルドする。以降はリポジトリのルートで実行する。
 
 ```sh
 just setup
@@ -25,16 +25,16 @@ just cli lint review.excalidraw --strict
 
 ## CLI
 
-| 操作 | 振る舞い |
-|---|---|
-| `lint IN` または `validate IN` | 変換と SDK での読み戻しを行い、文字・両端の接続・画像・警告と ID を JSON で返す |
-| `convert IN OUT` | シーン入り SVG か Excalidraw JSON を作る。単純な有向グラフは .mmd / .d2 への書き出しも可能。配置や書式は失われる |
-| `edit IN OUT --text 'id=文字'` | 1 行の文字を変更し表示とシーンを再生成する |
-| `patch IN OPS.json OUT` | 通常 SVG は原本の該当箇所を編集し SVG として保存。シーン入り SVG と .excalidraw はシーンを更新して再描画する |
-| `layout IN OUT.svg` | 原本の相対配置を解決し、箱と辺の座標を反映する |
-| `sync ORIGINAL.svg EDITED OUT.svg` | GUI で変更した矩形の移動と改名を元の SVG に戻す。標準出力の ops を patch で再利用できる |
-| `diff BASE NEXT` | シーンを要素 ID ごとに比較。時刻、乱数、文字数に伴う中央揃えの変化を除外する |
-| `merge BASE LEFT RIGHT OUT` | 3 つのシーンを属性単位でマージ。競合する変更があれば終了コード 1 で中止する |
+| 操作                               | 振る舞い                                                                                                         |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `lint IN` または `validate IN`     | 変換と SDK での読み戻しを行い、文字・両端の接続・画像・警告と ID を JSON で返す                                  |
+| `convert IN OUT`                   | シーン入り SVG か Excalidraw JSON を作る。単純な有向グラフは .mmd / .d2 への書き出しも可能。配置や書式は失われる |
+| `edit IN OUT --text 'id=文字'`     | 1 行の文字を変更し表示とシーンを再生成する                                                                       |
+| `patch IN OPS.json OUT`            | 通常 SVG は原本の該当箇所を編集し SVG として保存。シーン入り SVG と .excalidraw はシーンを更新して再描画する     |
+| `layout IN OUT.svg`                | 原本の相対配置を解決し、箱と辺の座標を反映する                                                                   |
+| `sync ORIGINAL.svg EDITED OUT.svg` | GUI で変更した矩形の移動と改名を元の SVG に戻す。標準出力の ops を patch で再利用できる                          |
+| `diff BASE NEXT`                   | シーンを要素 ID ごとに比較。時刻、乱数、文字数に伴う中央揃えの変化を除外する                                     |
+| `merge BASE LEFT RIGHT OUT`        | 3 つのシーンを属性単位でマージ。競合する変更があれば終了コード 1 で中止する                                      |
 
 通常の警告は標準エラーと出力 JSON の `warnings` に出る。`--strict` は警告が1件でもあれば保存せず終了コード 1 で止まる。変換後の図で警告が消えても、変換前の書式は戻らない。
 
@@ -77,18 +77,39 @@ just cli sync patched.svg edited.excalidraw updated.svg
 
 ## Node.js API
 
-```js
-import { readFileSync } from 'node:fs';
-import { openEditor } from 'excalictl';
+```ts
+import { readFileSync } from "node:fs";
+import { openEditor, type Operation } from "excalictl";
 
 const editor = await openEditor();
 try {
-  const source = readFileSync('examples/service.svg', 'utf8');
-  const { svg, warnings } = await editor.patch(source, [['move', 'api', 40, 0]]);
+  const source = readFileSync("examples/service.svg", "utf8");
+  const ops: Operation[] = [["move", "api", 40, 0]];
+  const { svg, warnings } = await editor.patch(source, ops);
   console.log(warnings, await editor.lint(svg));
 } finally {
   await editor.close();
 }
 ```
 
-同じ editor を複数の図で再利用できる。ライブラリは結果と警告を返す。書き込み可否は呼び出し元が決める。引数と戻り値は [型定義](src/index.d.mts) を参照。検証は `just check` と `just test` で行う。
+同じ editor を複数の図で再利用できる。ライブラリは結果と警告を返す。書き込み可否は呼び出し元が決める。[公開 API の型](src/types.ts) は実装と共有している。`patch` は入力の種類に応じて `SourceResult` か `Result` を返す。元の SVG の座標を読むときは `"boxes" in result`、シーンの要素を読むときは `"elements" in result` で判別する。
+
+## 開発と検証
+
+```sh
+just check
+just test
+just build
+just mutate
+```
+
+- `just check` は Vite+ の `vp check` で書式、lint、型を検査する。`just test` は `vp test run` で単体テストと Chromium・CLI の結合テストを実行する。
+- `just build` は `vp pack` で実装と型宣言を `dist/` に生成する。配布用のアーカイブは `pnpm pack` で作る。チェックアウトから開発中の CLI を試すときは `just cli` を使う。
+- `just mutate` は [mizchi/mutator](https://github.com/mizchi/mutator) と Vite+ を使い、[対象の設定](mutator.config.ts) にある配置、シーン検査、差分とマージ、Mermaid / D2 への書き出しを検査する。各変異は [単体テスト](vitest.mutation.ts) に直接読み込ませる。別プロセスの CLI と Chromium 内の SDK・SVG 処理はこのスコアに含まない。
+
+```sh
+just mutate --include src/layout.ts
+just mutate --since main
+```
+
+最初のコマンドは配置だけを対象にする。次のコマンドは `main` との差分に絞る。結果は `.mutator/report/index.html` と `.mutator/report/mutation.json` に保存される。`Survived` は変異を検出できなかった箇所、`NoCoverage` はテストで実行されなかった箇所を示す。型検査で不成立になった `CompileError` はスコアの分母に含まれない。

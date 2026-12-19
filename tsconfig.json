@@ -3,9 +3,13 @@
     "target": "ES2024",
     "module": "NodeNext",
     "strict": true,
+    "skipLibCheck": true,
     "noEmit": true,
-    "skipLibCheck": false,
-    "types": []
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "types": ["node"],
+    "paths": { "excalictl": ["./src/index.ts"] }
   },
-  "include": ["src/*.d.mts", "test/*.mts"]
+  "include": ["src/*.ts", "test/*.ts", "test/*.mts", "*.ts"]
 }

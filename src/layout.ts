@@ -1,30 +1,49 @@
 // 共通の配置モデル。左上を原点とする矩形だけを扱い、描画や原本への書き戻しは各アダプターに任せる。
-import { requireValue as check } from "./drawing.mjs";
+import { requireValue as check } from "./drawing.ts";
 
-/** @typedef {{direction:'right-of'|'left-of'|'below'|'above',target:string,gap:number}} Rule */
-/** @typedef {{id:string,x:number,y:number,width:number,height:number,rule?:Rule,pinned?:boolean}} Box */
-/** @typedef {{id:string,from:string,to:string,original?:string}} Edge */
-/** @typedef {['move',string,number,number]|['text',string,string]|['insert',string,string,string]|['add',string,string,Rule['direction'],string,number]|['place',string,Rule['direction'],string,number]} Operation */
-export const directions = ["right-of", "left-of", "below", "above"];
-const coord = (v) => Number.isFinite(v) && Math.abs(v) <= 50000;
-const name = (s) => typeof s === "string" && /^[\w.-]{1,110}$/.test(s) && !(s in Object.prototype);
-const content = (s) =>
+import type { Box, Direction, Operation, Point } from "./types.ts";
+
+export interface Rule {
+  direction: Direction;
+  target: string;
+  gap: number;
+}
+export interface LayoutBox extends Box {
+  rule?: Rule | null;
+  pinned?: boolean;
+  between?: [string, string];
+  added?: boolean;
+}
+export interface Edge {
+  id: string;
+  from: string;
+  to: string;
+  original?: string;
+  dirty?: boolean;
+}
+export const directions: Direction[] = ["right-of", "left-of", "below", "above"];
+const coord = (v: unknown): v is number =>
+  typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 50000;
+const name = (s: unknown): s is string =>
+  typeof s === "string" && /^[\w.-]{1,110}$/.test(s) && !(s in Object.prototype);
+const content = (s: unknown) =>
   typeof s === "string" &&
   s.trim() &&
   s.length <= 2048 &&
   s.isWellFormed() &&
   !/[^\u0020-\ufffd]/.test(s);
-const center = (b) => [b.x + b.width / 2, b.y + b.height / 2];
+const center = (b: Box): Point => [b.x + b.width / 2, b.y + b.height / 2];
 
-export function rule(direction, target, gap) {
+export function rule(direction: unknown, target: unknown, gap: unknown): Rule {
+  const valid = directions.find((d) => d === direction);
   check(
-    directions.includes(direction) && name(target) && coord(gap) && gap >= 0,
+    valid && name(target) && coord(gap) && gap >= 0,
     "相対配置の方向、参照または間隔が不正です",
   );
-  return { direction, target, gap };
+  return { direction: valid, target, gap };
 }
 
-export function validateOps(ops) {
+export function validateOps(ops: unknown): asserts ops is readonly Operation[] {
   check(Array.isArray(ops) && ops.length <= 250, "操作は250件以内の配列で指定してください");
   for (const [i, op] of ops.entries()) {
     const where = "操作 " + (i + 1) + " が不正です";
@@ -56,8 +75,10 @@ export function validateOps(ops) {
 }
 
 // 固定した箱は動かさない。指定した軸上の間隔を保ったまま、直交方向の最も近い空きに置く。
-function avoid(box, placed, horizontal) {
-  const [u, v, w, h] = horizontal ? ["x", "y", "width", "height"] : ["y", "x", "height", "width"];
+function avoid(box: Box, placed: Box[], horizontal: boolean) {
+  const [u, v, w, h]: ("x" | "y" | "width" | "height")[] = horizontal
+    ? ["x", "y", "width", "height"]
+    : ["y", "x", "height", "width"];
   const blocked = placed
     .filter((b) => box[u] < b[u] + b[w] + 12 && box[u] + box[w] + 12 > b[u])
     .map((b) => [b[v] - box[h] - 12, b[v] + b[h] + 12])
@@ -74,11 +95,11 @@ function avoid(box, placed, horizontal) {
   if (start < box[v] && box[v] < end) box[v] = box[v] - start < end - box[v] ? start : end;
 }
 
-function position(nodes) {
+function position(nodes: Map<string, LayoutBox>) {
   const pending = new Set([...nodes.values()].filter((b) => !b.pinned && (b.rule || b.between)));
   const placed = [...nodes.values()].filter((b) => !pending.has(b));
-  const visiting = new Set();
-  const visit = (id) => {
+  const visiting = new Set<string>();
+  const visit = (id: string): LayoutBox => {
     const b = nodes.get(id);
     check(b, id + ": 配置の参照先がありません");
     check(!visiting.has(id), id + ": 配置が循環しています");
@@ -91,7 +112,7 @@ function position(nodes) {
       b.x = (ax + bx - b.width) / 2;
       b.y = (ay + by - b.height) / 2;
     } else {
-      const { direction, target, gap } = b.rule;
+      const { direction, target, gap } = b.rule!;
       const a = visit(target);
       horizontal = direction.endsWith("-of");
       b.x = a.x + (a.width - b.width) / 2;
@@ -110,8 +131,8 @@ function position(nodes) {
   for (const b of [...pending].sort((a, b) => (a.id < b.id ? -1 : 1))) visit(b.id);
 }
 
-export function routeBoxes(a, b, via = []) {
-  const port = (box, target) => {
+export function routeBoxes(a: Box, b: Box, via: Point[] = []): Point[] {
+  const port = (box: Box, target: Point): Point => {
     const [x, y] = center(box);
     const dx = target[0] - x,
       dy = target[1] - y;
@@ -122,8 +143,7 @@ export function routeBoxes(a, b, via = []) {
   return [port(a, via[0] ?? center(b)), ...via, port(b, via.at(-1) ?? center(a))];
 }
 
-/** @param {Box[]} boxes @param {Edge[]} links @param {Operation[]} ops */
-export function plan(boxes, links, ops) {
+export function plan(boxes: LayoutBox[], links: Edge[], ops: readonly Operation[]) {
   check(boxes.length + links.length <= 500, "箱と辺は合計500個までです");
   const nodes = new Map(boxes.map((b) => [b.id, { ...b }]));
   const edges = new Map(links.map((e) => [e.id, { ...e }]));
@@ -131,9 +151,9 @@ export function plan(boxes, links, ops) {
     nodes.size === boxes.length && edges.size === links.length,
     "箱または辺の ID が重複しています",
   );
-  const texts = new Map(),
+  const texts = new Map<string, string>(),
     warnings = [];
-  const add = (id, text, extra) => {
+  const add = (id: string, text: string, extra: Pick<LayoutBox, "rule" | "between">) => {
     check(!nodes.has(id) && !edges.has(id), id + ": ID が重複しています");
     nodes.set(id, { id, x: 0, y: 0, width: 168, height: 56, added: true, ...extra });
     texts.set(id, text);
@@ -173,7 +193,7 @@ export function plan(boxes, links, ops) {
   }
   check(nodes.size + edges.size <= 500, "箱と辺は合計500個までです");
   position(nodes);
-  const moved = new Set();
+  const moved = new Set<string>();
   for (const b of nodes.values()) {
     check(
       coord(b.x) &&
@@ -192,7 +212,7 @@ export function plan(boxes, links, ops) {
     e.dirty = !!e.original || moved.has(e.from) || moved.has(e.to);
   }
   for (const id of moved) {
-    const b = nodes.get(id);
+    const b = nodes.get(id)!;
     for (const a of nodes.values()) {
       if (a === b || (moved.has(a.id) && a.id < id)) continue;
       if (

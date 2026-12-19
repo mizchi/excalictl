@@ -1,3 +1,4 @@
+import type { Drawing, Item, Point } from "./types.ts";
 // 生成 SVG 用の読み取り専用アダプター。CSS と描画命令は元のページへ挿入しない。
 import {
   requireValue as check,
@@ -9,24 +10,39 @@ import {
   box,
   label,
   line,
-} from "./drawing.mjs";
-import { readSvg } from "./svg.mjs";
+} from "./drawing.ts";
+import { readSvg } from "./svg.ts";
 
-const geometry = (el) => ["x", "y", "width", "height"].map((k) => attr(el, k));
-const color = (value) => {
+type Bounds = [number, number, number, number];
+const geometry = (el: Element): Bounds => [
+  attr(el, "x"),
+  attr(el, "y"),
+  attr(el, "width"),
+  attr(el, "height"),
+];
+const color = (value: string | null) => {
+  check(value, "色が指定されていません");
   if (value === "none") return "transparent";
   if (value === "currentColor") return ink;
   check(/^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(value), "単色のみ対応しています");
   return value;
 };
-const numbers = (s) =>
+const numbers = (s: string) =>
   s
     .trim()
     .split(/[,\s]+/)
     .map(number);
 
 // 外部の画像を読み込まない。パスと基本図形だけを最大 512px のキャンバスに再構成する。
-export function icon(drawing, root, id, x, y, width, height) {
+export function icon(
+  drawing: Drawing,
+  root: Element,
+  id: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+) {
   const view = numbers(root.getAttribute("viewBox") ?? "");
   const [vx, vy, w, h] = view;
   check(
@@ -48,11 +64,12 @@ export function icon(drawing, root, id, x, y, width, height) {
   canvas.width = Math.ceil(w * scale);
   canvas.height = Math.ceil(h * scale);
   const ctx = canvas.getContext("2d");
+  check(ctx, "Canvas が使えません");
   ctx.scale(scale, scale);
   ctx.translate(-vx, -vy);
   for (const el of [root, ...root.querySelectorAll("*")]) {
     const tag = el.localName;
-    const attrs = {
+    const attrs: Record<string, string> = {
       svg: "xmlns viewBox width height",
       g: "",
       path: "d",
@@ -72,18 +89,19 @@ export function icon(drawing, root, id, x, y, width, height) {
       );
     }
     if (["svg", "g"].includes(tag)) continue;
-    const style = (key, fallback) => el.closest("[" + key + "]")?.getAttribute(key) ?? fallback;
-    const d = el.getAttribute("d");
+    const style = (key: string, fallback: string) =>
+      el.closest("[" + key + "]")?.getAttribute(key) ?? fallback;
+    const d = el.getAttribute("d") ?? "";
     if (tag === "path")
-      check(d?.length <= 50000 && /^[Mm][MLHVCSQTAZ\d e.,+\s-]+$/i.test(d), id + ": path");
-    const p = tag === "path" ? new Path2D(d) : new Path2D();
+      check(d && d.length <= 50000 && /^[Mm][MLHVCSQTAZ\d e.,+\s-]+$/i.test(d), id + ": path");
+    const p = tag === "path" ? new Path2D(d!) : new Path2D();
     if (tag === "rect") p.roundRect(...geometry(el), number(el.getAttribute("rx") ?? "0"));
     if (tag === "circle") p.arc(attr(el, "cx"), attr(el, "cy"), attr(el, "r"), 0, 2 * Math.PI);
     ctx.fillStyle = color(style("fill", "#000"));
     ctx.strokeStyle = color(style("stroke", "none"));
     ctx.lineWidth = number(style("stroke-width", "1"));
-    ctx.lineCap = style("stroke-linecap", "butt");
-    ctx.lineJoin = style("stroke-linejoin", "miter");
+    ctx.lineCap = style("stroke-linecap", "butt") as CanvasLineCap;
+    ctx.lineJoin = style("stroke-linejoin", "miter") as CanvasLineJoin;
     ctx.fill(p);
     ctx.stroke(p);
   }
@@ -114,7 +132,7 @@ export function icon(drawing, root, id, x, y, width, height) {
   );
 }
 
-function inspect(root, tags) {
+function inspect(root: Element, tags: string) {
   const allowed = new Set(tags.split(" "));
   for (const el of [root, ...root.querySelectorAll("*")]) {
     check(allowed.has(el.localName), "未対応の要素 " + el.localName);
@@ -136,16 +154,18 @@ function inspect(root, tags) {
   }
 }
 
-function bounds(el) {
+function bounds(el: Element | null): Bounds {
+  check(el, "図形がありません");
   if (el.localName === "rect" || el.localName === "image") return geometry(el);
   if (el.localName === "polygon") {
-    const coords = numbers(el.getAttribute("points"));
+    const coords = numbers(el.getAttribute("points") ?? "");
     check(coords.length <= 512 && coords.length % 2 === 0, "多角形の座標が不正です");
     const xs = coords.filter((_, i) => i % 2 === 0),
       ys = coords.filter((_, i) => i % 2 === 1);
     return [0, 0, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)];
   }
   // DOM に追加せず、輪郭のサンプルから外接矩形を求める。
+  check(el instanceof SVGGeometryElement, "未対応の輪郭です");
   const length = el.getTotalLength();
   check(length > 0 && length < 100000, "輪郭の長さが不正です");
   const points = Array.from({ length: 129 }, (_, i) => el.getPointAtLength((i * length) / 128));
@@ -156,7 +176,7 @@ function bounds(el) {
   return [x, y, Math.max(...xs) - x, Math.max(...ys) - y];
 }
 
-function route(path) {
+function route(path: Element): Point[] {
   const d = path.getAttribute("d") ?? "";
   const commands = d.match(/[MLSQ][^MLSQ]*/g) ?? [];
   check(
@@ -169,11 +189,11 @@ function route(path) {
   return commands.map((cmd) => {
     const coords = numbers(cmd.slice(1));
     check(coords.length === ("SQ".includes(cmd[0]) ? 4 : 2), "接続パスの座標が不正です");
-    return coords.slice(-2);
+    return [coords[coords.length - 2], coords[coords.length - 1]];
   });
 }
 
-const note = (id, text, x, y, size) => ({
+const note = (id: string, text: string, x: number, y: number, size: number): Item => ({
   ...label(text, size),
   id,
   type: "text",
@@ -182,8 +202,9 @@ const note = (id, text, x, y, size) => ({
   textAlign: "center",
 });
 
-function caption(id, text, x, y, size) {
+function caption(id: string, text: string, x: number, y: number, size: number): Item {
   const ctx = document.createElement("canvas").getContext("2d");
+  check(ctx, "Canvas が使えません");
   ctx.font = size + "px Helvetica";
   const w = Math.ceil(ctx.measureText(text).width) + 12,
     h = Math.ceil(size * 1.15) + 10;
@@ -195,22 +216,23 @@ function caption(id, text, x, y, size) {
   };
 }
 
-function groupIcon(items, node) {
+function groupIcon(items: Item[], node: Item) {
   for (const item of items.slice(items.indexOf(node))) item.groupIds = [node.id + ".group"];
 }
 
-function mermaid(root, drawing) {
+function mermaid(root: Element, drawing: Drawing) {
   const { items, warnings } = drawing;
   const size = number(
     root.querySelector("style")?.textContent.match(/font-size:\s*([\d.]+)px/)?.[1] ?? "16",
   );
-  const ids = new Set();
+  const ids = new Set<string>();
   for (const el of root.querySelectorAll(".nodes > g")) {
     const id = el.id.match(/-flowchart-([\w.-]+)-\d+$/)?.[1];
     check(id && !ids.has(id), "Mermaid のノード ID が不正です");
     ids.add(id);
     const [x, y] = translation(el);
-    const text = el.querySelector("text").textContent;
+    const text = el.querySelector("text")?.textContent;
+    check(text, id + ": ラベルがありません");
     const svg = el.querySelector("svg");
     if (svg) {
       const width = attr(svg, "width"),
@@ -229,26 +251,26 @@ function mermaid(root, drawing) {
       items.push(node);
     }
   }
-  const edges = new Map();
+  const edges = new Map<string, string>();
   for (const el of root.querySelectorAll("path[data-edge]")) {
     const key = el.getAttribute("data-id")?.match(/^L_(.+)_(\d+)$/);
     const candidates = [...ids].filter(
       (id) => key && key[1].startsWith(id + "_") && ids.has(key[1].slice(id.length + 1)),
     );
     check(
-      candidates.length === 1 && el.hasAttribute("marker-end"),
+      key && candidates.length === 1 && el.hasAttribute("marker-end"),
       "Mermaid の接続先を一意に決められません",
     );
     const a = candidates[0],
       b = key[1].slice(a.length + 1);
     const id = a + "->" + b + (key[2] === "0" ? "" : "." + key[2]);
-    edges.set(el.getAttribute("data-id"), id);
+    edges.set(el.getAttribute("data-id")!, id);
     items.push(line(id, route(el), a, b));
   }
   for (const el of root.querySelectorAll("g.edgeLabel")) {
     const text = el.querySelector("text");
     if (!text) continue;
-    const edge = edges.get(el.querySelector("[data-id]").getAttribute("data-id"));
+    const edge = edges.get(el.querySelector("[data-id]")?.getAttribute("data-id") ?? "");
     check(edge, "ラベルの接続先がありません");
     items.push(caption(edge + ".caption", text.textContent, ...translation(el), size));
   }
@@ -257,23 +279,25 @@ function mermaid(root, drawing) {
   }
 }
 
-function d2(root, drawing) {
+function d2(root: Element, drawing: Drawing) {
   const { items, warnings } = drawing;
   const layer = root.querySelector("svg.d2-svg");
-  const groups = [...layer.querySelectorAll(":scope > g")].map((g) => [
-    atob(g.getAttribute("class")).replaceAll("&gt;", ">"),
+  check(layer, "D2 の図がありません");
+  const groups = [...layer.querySelectorAll(":scope > g")].map((g): [string, Element] => [
+    atob(g.getAttribute("class") ?? "").replaceAll("&gt;", ">"),
     g,
   ]);
   const nodes = groups.filter(([, g]) => g.querySelector(".shape"));
   const lifelines = groups.some(([key]) => key.includes(" -- "));
   for (const [id, el] of nodes) {
-    const shape = el.querySelector(".shape").firstElementChild;
+    const shape = el.querySelector(".shape")?.firstElementChild;
+    check(shape, id + ": 図形がありません");
     const node = box(id, ...bounds(shape));
     node.strokeColor = color(shape.getAttribute("stroke"));
     node.backgroundColor = color(shape.getAttribute("fill"));
     items.push(node);
     if (shape.localName === "path") {
-      if (shape.getAttribute("d").split(" L ").length === 5) node.type = "diamond";
+      if (shape.getAttribute("d")?.split(" L ").length === 5) node.type = "diamond";
       warnings.push(id + ": 輪郭を " + node.type + " に近似します");
     }
     const text = el.querySelector("text");
@@ -292,13 +316,14 @@ function d2(root, drawing) {
         node.label = { ...label(content, size), strokeColor: color(text.getAttribute("fill")) };
     }
     if (image) {
-      const svg = parseXml(atob(image.getAttribute("href").split(",")[1]));
+      const svg = parseXml(atob(image.getAttribute("href")!.split(",")[1]));
       icon(drawing, svg, id + ".icon", ...geometry(image));
       groupIcon(items, node);
     }
   }
   for (const [key, g] of groups.filter(([, g]) => !g.querySelector(".shape"))) {
     const path = g.querySelector("path.connection");
+    check(path, "D2 の接続がありません");
     const points = route(path);
     const lifeline = key.match(/^\(([\w.-]+) -- \)\[0\]$/);
     if (lifeline) {
@@ -338,7 +363,7 @@ function d2(root, drawing) {
   }
 }
 
-export function generatedDiagram(root) {
+export function generatedDiagram(root: Element): Drawing {
   inspect(
     root,
     "svg style g rect path polygon marker text tspan circle image mask defs filter feDropShadow",
@@ -350,7 +375,7 @@ export function generatedDiagram(root) {
       "未処理の図形 " + el.localName,
     );
   }
-  const drawing = {
+  const drawing: Drawing = {
     items: [],
     files: {},
     warnings: [
@@ -379,10 +404,10 @@ export function generatedDiagram(root) {
 }
 
 // Vega の出力を通常 SVG の許可リストへ戻す。長いデータ系列は端点を共有して分割する。
-export function chart(root) {
+export function chart(root: Element): Drawing {
   inspect(root, "svg g line path text rect");
-  const rotations = new Set(),
-    opacity = new Map();
+  const rotations = new Set<string>(),
+    opacity = new Map<string, number>();
   const warnings = [
     "chart: データ系列を最大256頂点の線に分割します。ARIA、太字、破線、不可視の枠を省略します",
   ];
@@ -408,7 +433,7 @@ export function chart(root) {
         el.getAttribute("display") === "none" ||
         (!el.hasAttribute("stroke") &&
           !el.hasAttribute("fill") &&
-          el.parentElement.closest("[fill]")?.getAttribute("fill") === "none"))
+          el.parentElement?.closest("[fill]")?.getAttribute("fill") === "none"))
     ) {
       el.remove();
       continue;
@@ -428,7 +453,7 @@ export function chart(root) {
       el.removeAttribute("opacity");
     }
     if (el.localName !== "path") continue;
-    const d = el.getAttribute("d");
+    const d = el.getAttribute("d") ?? "";
     const dot = /^M([\d.]+),0A\1,\1,0,1,1,-\1,0A\1,\1,0,1,1,\1,0$/.exec(d);
     if (dot) {
       const circle = root.ownerDocument.createElementNS(root.namespaceURI, "circle");
@@ -439,9 +464,9 @@ export function chart(root) {
       check(/^M[-.\d,]+(?:L[-.\d,]+)+$/.test(d) && d.length < 100000, "未対応のデータ系列");
       const pts = d.slice(1).split("L");
       for (let j = 0; j < pts.length - 1; j += 255) {
-        const part = el.cloneNode(false);
+        const part = el.cloneNode(false) as Element;
         part.id += "." + j;
-        if (opacity.has(el.id)) opacity.set(part.id, opacity.get(el.id));
+        if (opacity.has(el.id)) opacity.set(part.id, opacity.get(el.id)!);
         part.setAttribute("d", "M" + pts.slice(j, j + 256).join("L"));
         el.before(part);
       }
@@ -449,6 +474,7 @@ export function chart(root) {
     }
   }
   const drawing = readSvg(root.outerHTML);
+  check("items" in drawing, "通常の SVG を指定してください");
   for (const item of drawing.items) {
     if (opacity.has(item.id)) item.opacity = opacity.get(item.id);
     if (rotations.has(item.id)) item.angle = -Math.PI / 2;
