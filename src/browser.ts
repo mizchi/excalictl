@@ -1,9 +1,11 @@
-import type { SceneSdk, Scene, Rename, Item, Element } from "./types.ts";
+import type { SceneSdk, Scene, Rename, Item, Element, Drawing } from "./types.ts";
 import { createElements, requireValue as check } from "./drawing.ts";
 import { normalizeBindings } from "./bindings.ts";
 import { rename } from "./patch-scene.ts";
+import { inspectVisual } from "./visual.ts";
 
 export { parseProfile } from "./profiles.ts";
+export { expandIcons } from "./icon-drawing.ts";
 export { patchScene } from "./patch-scene.ts";
 export { patchSvg, resolveLayout } from "./patch-svg.ts";
 export { readSvg } from "./svg.ts";
@@ -14,13 +16,17 @@ declare const sdk: SceneSdk;
 export async function render({
   scene,
   items,
+  instances,
   files,
   change,
+  visual,
 }: {
   scene?: Scene;
   items?: Item[];
+  instances?: Drawing["instances"];
   files: Scene["files"];
   change?: Rename;
+  visual?: boolean;
 }) {
   for (const file of Object.values(files)) {
     const image = new Image();
@@ -36,19 +42,26 @@ export async function render({
   const { elements, adjustments } = scene
     ? { elements: scene.elements, adjustments: [] }
     : normalizeBindings(createElements(items!, sdk));
-  const output = async () =>
-    (
-      await sdk.exportToSvg({
-        elements,
-        files,
-        exportPadding: elements.length === 1 && elements[0].type === "image" ? 0 : 16,
-        skipInliningFonts: true,
-        appState: { ...appState, exportBackground: true, exportEmbedScene: true },
-      })
-    ).outerHTML;
-  const before = scene && change ? await output() : null;
+  // 素材は既に接続済みのシーン。SDK にラベルや接続を再生成させず原稿順に挿入する。
+  for (const instance of instances ?? []) {
+    const next = items![instance.index];
+    const at = next ? elements.findIndex((e) => e.id === next.id) : elements.length;
+    check(at >= 0, "ライブラリの挿入位置がありません");
+    elements.splice(at, 0, ...instance.elements);
+  }
+  const padding = elements.length === 1 && elements[0].type === "image" ? 0 : 16;
+  const output = () =>
+    sdk.exportToSvg({
+      elements,
+      files,
+      exportPadding: padding,
+      skipInliningFonts: true,
+      appState: { ...appState, exportBackground: true, exportEmbedScene: true },
+    });
+  const before = scene && change ? (await output()).outerHTML : null;
   if (change) rename(elements, change, sdk);
-  const svg = await output();
+  const root = await output();
+  const svg = root.outerHTML;
 
   // 生成した SVG をエディタと同じ経路で読み戻し、編集対象と接続を照合する。
   const blob = new Blob([svg], { type: "image/svg+xml" });
@@ -68,5 +81,8 @@ export async function render({
   if (JSON.stringify(signature(elements)) !== JSON.stringify(signature(restored))) {
     throw new Error("SDK 再読み込みで要素、文字または接続が変化しました");
   }
-  return { svg, json, before, adjustments };
+  const report = visual
+    ? await inspectVisual(root, elements, sdk.getCommonBounds(elements), padding)
+    : undefined;
+  return { svg, json, before, adjustments, report };
 }

@@ -6,6 +6,15 @@ setup:
 test:
     pnpm test
 
+visual: build
+    pnpm run visual
+
+slides: build
+    node examples/build-slides.ts
+
+icons: build
+    node examples/icons.ts
+
 check:
     pnpm run check
 

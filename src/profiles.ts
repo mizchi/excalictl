@@ -5,7 +5,17 @@ import { routeBoxes } from "./layout.ts";
 import { readSvg } from "./svg.ts";
 import { generatedDiagram, icon, chart } from "./generated.ts";
 
-import { requireValue, number, attr, translation, parseXml, label, box, line } from "./drawing.ts";
+import {
+  requireValue,
+  number,
+  attr,
+  translation,
+  parseXml,
+  label,
+  box,
+  line,
+  readIcon,
+} from "./drawing.ts";
 
 function compact(root: Element): Drawing {
   const only = (el: Element, attrs: string[]) => {
@@ -13,11 +23,16 @@ function compact(root: Element): Drawing {
       requireValue(attrs.includes(a.name), el.localName + ": 未対応の属性 " + a.name);
   };
   only(root, ["xmlns"]);
+  const icons: NonNullable<Drawing["icons"]> = [];
   const nodes = new Map<string, Item & Box>(),
     items: Item[] = [],
     edges: Element[] = [];
   for (const el of root.children) {
     let node;
+    if (el.localName === "use" && el.hasAttribute("data-icon")) {
+      icons.push(readIcon(el, items.length));
+      continue;
+    }
     if (el.localName === "path") {
       only(el, ["data-edge", "data-via"]);
       requireValue(!el.childElementCount, "path の子要素は未対応です");
@@ -88,7 +103,7 @@ function compact(root: Element): Drawing {
     const points = routeBoxes(a, b, via);
     items.push(line(id, points, a.id, b.id));
   }
-  return { items, warnings: [], files: {} };
+  return { items, warnings: [], files: {}, ...(icons.length && { icons }) };
 }
 
 export function parseProfile({

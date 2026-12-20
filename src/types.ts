@@ -78,7 +78,39 @@ export interface Item extends StrokeData {
   fileId?: string;
   status?: "saved";
 }
+export type IconShape = { type: "icon"; id: string; x: number; y: number; size?: number } & (
+  | { name: `lucide:${string}`; stroke?: string }
+  | { name: `logos:${string}` | `lib:${string}`; stroke?: never }
+);
+export interface LibraryEntry {
+  id: string;
+  name?: string;
+  ref: `lib:${string}`;
+}
+export interface LibraryAsset {
+  elements: Element[];
+  warnings: string[];
+}
+export interface IconPlacement {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  size: number;
+  stroke?: string;
+  index: number;
+  groups: string[];
+}
+export interface IconAsset {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  body: string;
+}
 export interface Drawing {
+  icons?: IconPlacement[];
+  instances?: { index: number; elements: Element[] }[];
   rasterized?: boolean;
   items: Item[];
   files: Record<string, PngFile>;
@@ -87,6 +119,7 @@ export interface Drawing {
 export type ParsedSvg = Drawing | { payload: string; preview: string };
 
 export interface Element extends Box, StrokeData {
+  roundness?: { type: number; value?: number } | null;
   strokeWidth?: number;
   backgroundColor?: string;
   opacity?: number;
@@ -129,7 +162,17 @@ export interface Quality {
   images: string[];
 }
 export type Fidelity = "exact" | "approximate" | "rasterized";
+export interface VisualReport {
+  textRuns: number;
+  findings: {
+    kind: string;
+    severity: "warn" | "fail";
+    selector?: string;
+    message: string;
+  }[];
+}
 export interface Result {
+  visual?: VisualReport;
   fidelity: Fidelity;
   svg: string;
   json: string;
@@ -149,22 +192,25 @@ export interface Change {
   after: unknown;
 }
 export interface ConvertOptions {
+  /** Contents of a local .excalidrawlib file (UTF-8 JSON). */
+  library?: string;
+  visual?: boolean;
   profile?: "compact" | "import";
   text?: string;
   nativeOnly?: boolean;
 }
-export interface PatchOptions {
+export interface PatchOptions extends SyncOptions {
   layout?: boolean;
-  profile?: "compact";
 }
 export interface SyncOptions {
+  library?: string;
   profile?: "compact";
 }
 export interface Editor {
   lint(
     input: string,
     options?: ConvertOptions,
-  ): Promise<Pick<Result, "quality" | "warnings" | "fidelity">>;
+  ): Promise<Pick<Result, "quality" | "warnings" | "fidelity" | "visual">>;
   convert(input: string, options?: ConvertOptions): Promise<Result>;
   patch(
     input: string,
@@ -185,6 +231,7 @@ export interface Rename {
 }
 // Chromium で呼び出す SDK のうち、この変換経路で使用する範囲。
 export interface SceneSdk {
+  getCommonBounds(elements: Element[]): [number, number, number, number];
   restoreElements(items: Item[], localElements: null): Element[];
   convertToExcalidrawElements(
     items: (Item | Pick<Item, "x" | "y" | "type" | "text" | "fontFamily" | "fontSize">)[],

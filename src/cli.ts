@@ -1,6 +1,12 @@
 #!/usr/bin/env node
 import { readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { parseCommand, usage, type Command } from "./command.ts";
+import { searchIcons } from "./icons.ts";
+import { searchLibrary } from "./library.ts";
+import { openExcalidraw, openInBrowser } from "./open.ts";
+import { serveLocal } from "./local.ts";
+import { basename } from "node:path";
+import type { LibraryEntry } from "./types.ts";
 import { pathToFileURL } from "node:url";
 import type { Scene, SourceResult, Result, Operation, Box, Change, Element } from "./types.ts";
 import { check, maxBytes } from "./scene.ts";
@@ -20,13 +26,18 @@ type ErrorCode =
   | "PROCESSING"
   | "STRICT"
   | "OUTPUT_EXISTS"
+  | "OPEN"
   | "OUTPUT";
 
+type LocalReport = { localUrl: string; opened?: "local" };
 type Summary =
+  | { command: "open"; opened: "site" }
+  | ({ command: "open" } & LocalReport)
+  | { command: "icons"; icons: string[]; libraryItems?: LibraryEntry[] }
   | { command: "diff"; changes: Change[] }
   | { command: "patch" | "layout" | "sync"; out: string; boxes: Box[]; ops?: Operation[] }
-  | {
-      command: Exclude<Command, "diff" | "sync">;
+  | ((LocalReport | { opened?: "scene" }) & {
+      command: Exclude<Command, "diff" | "sync" | "icons">;
       out?: string;
       fidelity: Result["fidelity"];
       quality: Result["quality"];
@@ -35,13 +46,14 @@ type Summary =
         from?: string;
         to?: string;
       })[];
-    };
-export type CliReport = { schemaVersion: 1; warnings: string[] } & (
+    });
+export type CliReport = { schemaVersion: 1; warnings: string[]; visual?: Result["visual"] } & (
   | ({ ok: true } & Summary)
   | { ok: false; command?: string; error: { code: ErrorCode; message: string } }
 );
 
 interface Invocation {
+  visual?: Result["visual"];
   command?: string;
   warnings: string[];
   stage: ErrorCode;
@@ -75,7 +87,38 @@ async function execute(args: string[], call: Invocation): Promise<Summary | unde
   }
   const { command, paths, out, graph, editing, compare, profile, text } = parsed;
   call.command = command;
+  const localEditor = async (json?: string): Promise<LocalReport> => {
+    call.stage = "OPEN";
+    const name = basename(out ?? paths[0] ?? "diagram");
+    const session = await serveLocal({
+      name: name === "-" ? "diagram" : name,
+      json,
+      warnings: call.warnings,
+      strict: parsed.strict,
+      visual: parsed.visual,
+    });
+    try {
+      if (parsed.open) openInBrowser(session.url, out);
+    } catch (err) {
+      session.close();
+      throw err;
+    }
+    console.error("ローカルエディタ " + session.url + "  （Ctrl+C で終了）");
+    return { localUrl: session.url, ...(parsed.open && { opened: "local" as const }) };
+  };
+  if (command === "open" && !paths.length) {
+    if (parsed.local) return { command, ...(await localEditor()) };
+    call.stage = "OPEN";
+    openExcalidraw();
+    return { command, opened: "site" };
+  }
   call.stage = "INPUT";
+  const library = parsed.library ? await readInput(parsed.library) : undefined;
+  if (command === "icons") {
+    if (library === undefined) return { command, icons: searchIcons(paths[0]) };
+    const libraryItems = searchLibrary(library, paths[0]);
+    return { command, icons: libraryItems.map((e) => e.ref), libraryItems };
+  }
   const sources: string[] = [];
   for (const [i, path] of paths.entries()) sources.push(await readInput(path, editing && i === 0));
   call.stage = "EDITOR";
@@ -98,13 +141,18 @@ async function execute(args: string[], call: Invocation): Promise<Summary | unde
         : sources[0];
       if (editing) {
         check(profile !== "import", usage);
-        if (command === "sync") result = await editor.sync(source, sources[1], { profile });
+        if (command === "sync")
+          result = await editor.sync(source, sources[1], { profile, library });
         else
           result = await editor.patch(source, command === "layout" ? [] : JSON.parse(sources[1]), {
             layout: command === "layout",
             profile,
+            library,
           });
-      } else result = await editor.convert(source, { profile, text });
+      } else {
+        result = await editor.convert(source, { profile, text, visual: parsed.visual, library });
+        call.visual = result.visual;
+      }
       warnings.push(...result.warnings);
     }
     let sourceText =
@@ -149,9 +197,15 @@ async function execute(args: string[], call: Invocation): Promise<Summary | unde
       return { command, out, boxes: result.boxes, ops: result.ops };
     }
     check(command !== "sync", usage);
+    const local = parsed.local ? await localEditor(result.json) : undefined;
+    if (parsed.open && !local) {
+      call.stage = "OPEN";
+      openExcalidraw(result.json, out);
+    }
     return {
       command,
       out,
+      ...(local ?? (parsed.open ? { opened: "scene" as const } : {})),
       fidelity: result.fidelity === "exact" && warnings.length ? "approximate" : result.fidelity,
       quality: result.quality,
       elements: result.elements.map((e) => ({
@@ -176,7 +230,8 @@ function message(err: unknown) {
 
 export async function main(args = process.argv.slice(2)) {
   const call: Invocation = { warnings: [], stage: "USAGE" };
-  const print = (report: CliReport) => console.log(JSON.stringify(report, null, 2));
+  const print = (report: CliReport) =>
+    console.log(JSON.stringify({ ...report, visual: call.visual }, null, 2));
   try {
     const summary = await execute(args, call);
     if (summary)

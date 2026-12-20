@@ -1,4 +1,5 @@
 import { hasCurve, subpaths } from "./path.ts";
+import { readIcon } from "./drawing.ts";
 import type { Item, ParsedSvg, Point, Label, Drawing } from "./types.ts";
 
 // 対角線が軸に平行で、互いの中点で交わる四角形だけを変換する。
@@ -127,6 +128,13 @@ export function readSvg(source: string): ParsedSvg {
     }
     for (const { name, value } of el.attributes) {
       const what = at(el) + " @" + name;
+      if (
+        !embedded &&
+        tag === "use" &&
+        el.hasAttribute("data-icon") &&
+        (name === "data-icon" || name === "data-size")
+      )
+        continue;
       const sdkText =
         embedded && tag === "text" && ["style", "direction", "dominant-baseline"].includes(name);
       const vectorStyle =
@@ -187,6 +195,7 @@ export function readSvg(source: string): ParsedSvg {
   const warnings: string[] = [];
   const warn = (el: Element, msg: string) => warnings.push(at(el) + ": " + msg);
   const items: Item[] = [];
+  const icons: NonNullable<Drawing["icons"]> = [];
   const files: Drawing["files"] = {};
   const names = new Set<string>();
   const length = (el: Element, key: string, fallback = 0) =>
@@ -257,6 +266,11 @@ export function readSvg(source: string): ParsedSvg {
     };
     const x = dx + tx,
       y = dy + ty;
+    if (tag === "use" && el.hasAttribute("data-icon")) {
+      check(!container, at(el) + ": アイコンは箱に指定できません");
+      icons.push(readIcon(el, items.length, x, y));
+      return;
+    }
     if (tag === "defs") {
       if (el.childElementCount) warn(el, "参照した定義を図形に展開します。定義自体は保持しません");
       return;
@@ -605,5 +619,5 @@ export function readSvg(source: string): ParsedSvg {
     add(line);
   };
   walk(root, 0, 0, 0);
-  return { items, warnings, files };
+  return { items, warnings, files, ...(icons.length && { icons }) };
 }

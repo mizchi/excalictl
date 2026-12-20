@@ -3,7 +3,7 @@ import { defineConfig } from "vite-plus";
 export default defineConfig({
   lint: { options: { typeAware: true, typeCheck: true } },
   pack: {
-    entry: ["src/index.ts", "src/cli.ts", "src/browser.ts"],
+    entry: ["src/index.ts", "src/cli.ts", "src/browser.ts", "src/local-ui.ts"],
     dts: true,
     fixedExtension: false,
     platform: "node",

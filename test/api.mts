@@ -1,8 +1,27 @@
-import { defineDiagram, openEditor, type Editor, type Operation } from "excalictl";
+import {
+  defineDiagram,
+  openEditor,
+  searchLibrary,
+  type Editor,
+  type IconShape,
+  type Operation,
+  type VisualReport,
+} from "excalictl";
 import type { CliReport } from "excalictl/cli";
 
+export function useLibrary(library: string) {
+  const [{ ref }] = searchLibrary(library, "database");
+  const db: IconShape = { type: "icon", id: "db", x: 0, y: 0, name: ref };
+  // @ts-expect-error Library placements keep the item's own colors.
+  const tinted: IconShape = { ...db, stroke: "#f00" };
+  return [db, tinted];
+}
+
 export function readReport(report: CliReport) {
+  const visual: VisualReport | undefined = report.visual;
+  if (visual?.findings.length) return visual.findings[0].kind;
   if (!report.ok) return report.error.code;
+  if (report.command === "icons") return report.icons;
   if (report.command === "validate") return report.quality.editable;
   if (report.command === "sync") return report.boxes.length;
   if (report.command === "diff") return report.changes.length;
@@ -10,6 +29,15 @@ export function readReport(report: CliReport) {
   return report.error;
 }
 
+// @ts-expect-error Logos preserve their original colors.
+export const tintedLogo: IconShape = {
+  type: "icon",
+  id: "db",
+  name: "logos:redis",
+  x: 0,
+  y: 0,
+  stroke: "#345",
+};
 // @ts-expect-error A move requires both offsets.
 export const invalidMove: Operation = ["move", "api", 40];
 
