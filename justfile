@@ -29,3 +29,6 @@ build:
 
 mutate *args:
     pnpm exec mutator {{args}}
+
+changelog:
+    git-cliff --tag "v$(node -p 'require("./package.json").version')" -o CHANGELOG.md

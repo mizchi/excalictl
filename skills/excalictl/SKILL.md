@@ -5,7 +5,7 @@ description: excalictl で SVG と Excalidraw の図を作成・検査・相互�
 
 # excalictl
 
-プロジェクトの `pnpm exec excalictl --help` で利用可能なコマンドを確認する。以下の例は `export PATH="$PWD/node_modules/.bin:$PATH"` を実行したシェルで使う。Node.js 24.11 以上とパッケージに対応する Playwright の Chromium が必要。導入手順とコマンドの詳細は `node_modules/excalictl/README.md` にある。
+プロジェクトの `pnpm exec excalictl --help` で利用可能なコマンドを確認する。以下の例は `export PATH="$PWD/node_modules/.bin:$PATH"` を実行したシェルで使う。Node.js 24.11 以上とパッケージに対応する Playwright の Chromium が必要。導入手順は `node_modules/excalictl/README.ja.md`、コマンドの詳細は `node_modules/excalictl/docs/cli.ja.md` にある。
 
 ## 入力に応じて原稿を選ぶ
 
