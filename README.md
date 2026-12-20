@@ -45,11 +45,11 @@ CLI は既存のファイルを上書きしない。繰り返し試すときは�
 
 ## エージェント用スキル
 
-[excalictl スキル](skills/excalictl/SKILL.md) は、入力形式の選び方、変換時の警告の読み方、人の編集を原稿に戻す手順を AI に伝える。CLI を直接使う場合は設定不要。
+`excalictl@0.1.2` から [excalictl スキル](skills/excalictl/SKILL.md) を同梱している。入力形式の選び方、変換時の警告の読み方、人の編集を原稿に戻す手順を AI に伝える。CLI を直接使う場合は設定不要。
 
 pnpm が `excalictl` の `skills` を承認待ちと表示した場合は、`pnpm approve` で内容を確認し、使いたいスキルだけを選ぶ。Codex 用のリンクが `.agents/skills/excalictl` に作られる。
 
-プロジェクトにスキルをコピーする場合は [skills CLI](https://github.com/vercel-labs/skills) を使う。Claude Code では `codex` を `claude-code` に替える。`excalictl@0.1.1` にはスキルが含まれないので、その場合は下のパスをチェックアウトしたリポジトリの `skills/excalictl` に替える。
+プロジェクトにスキルをコピーする場合は [skills CLI](https://github.com/vercel-labs/skills) を使う。Claude Code では `codex` を `claude-code` に替える。
 
 ```sh
 pnpm dlx skills@1.11.0 add ./node_modules/excalictl/skills/excalictl --project --agent codex --copy --no-lockfile
