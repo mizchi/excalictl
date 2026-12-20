@@ -14,16 +14,19 @@ Node.js 24.11 以上と pnpm を使う。プロジェクトのルートで [npm 
 
 ```sh
 pnpm add -D --ignore-scripts excalictl
-pnpm dlx playwright@1.56.1 install chromium
+pw=$(node -p 'require("./node_modules/excalictl/package.json").dependencies.playwright')
+pnpm dlx "playwright@$pw" install chromium
 export PATH="$PWD/node_modules/.bin:$PATH"
 excalictl --help
 ```
 
 以降の例はこのシェルで実行する。別プロセスから呼ぶ場合は `./node_modules/.bin/excalictl` を指定できる。`--ignore-scripts` は今回のインストールでスクリプトの実行を省く。`esbuild` は OS 別のバイナリを使う。
 
+> npm の `0.1.0` は `--visual` に未対応。描画検査を試すには[開発と検証](#開発と検証)の手順で `just setup` を実行し、リポジトリのルートで以下の `excalictl` を `just cli` に置き換える。
+
 ## AI への指示例
 
-> `excalictl` で `order.compact.svg` を検査し、注文 API と DB の間に Redis を追加してください。元の箱の位置と ID は保ち、更新後の SVG 原稿と Excalidraw で編集できる図を別ファイルで保存してください。`--strict` で警告が出たら作業を止め、対象の要素と理由を教えてください。
+> `excalictl` で `order.compact.svg` を検査し、注文 API と DB の間に Redis を追加してください。元の箱の位置と ID は保ち、更新後の SVG 原稿と Excalidraw で編集できる図を別ファイルで保存してください。変換前後に `--visual --strict` で文字の重なりや見切れを調べ、警告が出たら作業を止めて対象の要素と理由を教えてください。
 
 ### 1. 原稿を検査して矢印の ID を調べる
 
@@ -38,7 +41,7 @@ excalictl --help
 ```
 
 ```sh
-excalictl lint order.compact.svg --profile compact --strict
+excalictl lint order.compact.svg --profile compact --visual --strict
 ```
 
 `lint` は Excalidraw に変換して読み戻し、編集可能な要素と接続を調べる。この例では `quality.editable` は 5（箱 2、ラベル 2、矢印 1）。`elements` から矢印の ID `api->db` を取得できる。
@@ -50,7 +53,7 @@ excalictl lint order.compact.svg --profile compact --strict
 ```sh
 printf '%s\n' '[["insert", "api->db", "cache", "Redis"]]' |
   excalictl patch order.compact.svg - cached.compact.svg --profile compact --strict &&
-  excalictl convert cached.compact.svg review.excalidraw --profile compact --strict
+  excalictl convert cached.compact.svg review.excalidraw --profile compact --visual --strict
 ```
 
 `convert` の結果で `quality.connections.retained` が 2、`elements` に `api->cache` と `cache->db` があれば、両方の矢印がつながっている。
@@ -85,6 +88,24 @@ excalictl sync cached.compact.svg edited.excalidraw updated.compact.svg --profil
 | `sync ORIGINAL.svg EDITED OUT.svg` | GUI で変更した矩形の移動と改名を元の SVG に戻す。標準出力の ops を patch で再利用できる                          |
 | `diff BASE NEXT`                   | シーンを要素 ID ごとに比較。時刻、乱数、文字数に伴う中央揃えの変化を除外する                                     |
 | `merge BASE LEFT RIGHT OUT`        | 3 つのシーンを属性単位でマージ。競合する変更があれば終了コード 1 で中止する                                      |
+
+### 描画の崩れを検査する
+
+```sh
+excalictl lint review.excalidraw --visual --strict
+```
+
+`--visual` は `lint`、`validate`、`convert`、`edit` で使える。Chromium で Excalidraw が生成した SVG を描画し、[vlmkit](https://github.com/mizchi/vlmkit) で文字の位置と背景色を検査する。変換時に指定すると保存前に検査できる。通常 SVG への書き出し（`--plain`）や Mermaid / D2 出力には使えない。
+
+| 結果              | AI が確認すること                                                                                   |
+| ----------------- | --------------------------------------------------------------------------------------------------- |
+| `visual.textRuns` | 描画された文字列の数。文字のない図では白紙に近い出力を検査する。                                    |
+| `visual.findings` | `kind` が問題の種類、`selector` が対象、`message` が理由。指摘は `warnings` にも入る。              |
+| `--strict`        | 見切れや重なり、低コントラストなどの指摘があると終了コード 1 で止まる。失敗時も `visual` を読める。 |
+
+たとえば `text-collision` は文字同士の重なり、`text-clipped` は表示領域での見切れ、`container-protrusion` はラベルが接続先の矩形からはみ出したことを示す。原稿の座標やラベルを直して再検査する。Node.js からは `editor.lint(source, { visual: true })` で同じ検査ができる。
+
+検査対象は Excalidraw で再描画した図。文字の外接矩形と、文字を取り除いた背景の中央 1 点から判定する。回転した箱からのはみ出し、線と文字の交差、矢印の向きや色むらは見逃すことがある。最後に出力を開いて、意図した図になっているか確認する。
 
 ### AI エージェントや explainer から呼ぶ
 
@@ -316,12 +337,13 @@ just cli convert patterns.svg patterns.excalidraw
 just check
 just typecheck
 just test
-just build
+just visual
 just mutate
 ```
 
 - `just check` は [Vite+ の `vp check`](https://viteplus.dev/guide/check) で書式、lint、型を検査する。型検査だけなら `just typecheck`（`pnpm run typecheck`）を使う。どちらも Vite+ 同梱の tsrs で、実装と [公開 API の型テスト](test/api.mts) を検査する。
 - `just test` は `vp test run` で単体テストと Chromium・CLI の結合テストを実行する。
+- `just visual` はビルド後に `examples/` の SVG を全件変換し、描画に指摘があれば失敗する。変換前後の比較ページを `test-results/visual/index.html` に作り、vlmkit の `check integrity` と `check a11y contrast` でページも検査する。幅 1280px と 375px の PNG は同じディレクトリに保存する。CI では `visual-examples` から取得できる。
 - `just build` は `vp pack` で実装と型宣言を `dist/` に生成する。配布用のアーカイブは `pnpm pack` で作る。チェックアウトから開発中の CLI を試すときは `just cli` を使う。
 - `just mutate` は [mizchi/mutator](https://github.com/mizchi/mutator) と Vite+ を使い、[対象の設定](mutator.config.ts) にある CLI の引数検査、型付き原稿、パス解析、図形変換、ラベルと矢印の接続、配置、シーン検査、差分とマージ、Mermaid / D2 への書き出しを検査する。変異の型検査にも tsrs を使う。各変異は [単体テスト](vitest.mutation.ts) に直接読み込ませる。別プロセスでの CLI 実行や Chromium 内でのみ動く SDK・SVG 処理はこのスコアに含まない。
 

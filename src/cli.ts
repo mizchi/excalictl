@@ -36,12 +36,13 @@ type Summary =
         to?: string;
       })[];
     };
-export type CliReport = { schemaVersion: 1; warnings: string[] } & (
+export type CliReport = { schemaVersion: 1; warnings: string[]; visual?: Result["visual"] } & (
   | ({ ok: true } & Summary)
   | { ok: false; command?: string; error: { code: ErrorCode; message: string } }
 );
 
 interface Invocation {
+  visual?: Result["visual"];
   command?: string;
   warnings: string[];
   stage: ErrorCode;
@@ -104,7 +105,10 @@ async function execute(args: string[], call: Invocation): Promise<Summary | unde
             layout: command === "layout",
             profile,
           });
-      } else result = await editor.convert(source, { profile, text });
+      } else {
+        result = await editor.convert(source, { profile, text, visual: parsed.visual });
+        call.visual = result.visual;
+      }
       warnings.push(...result.warnings);
     }
     let sourceText =
@@ -176,7 +180,8 @@ function message(err: unknown) {
 
 export async function main(args = process.argv.slice(2)) {
   const call: Invocation = { warnings: [], stage: "USAGE" };
-  const print = (report: CliReport) => console.log(JSON.stringify(report, null, 2));
+  const print = (report: CliReport) =>
+    console.log(JSON.stringify({ ...report, visual: call.visual }, null, 2));
   try {
     const summary = await execute(args, call);
     if (summary)

@@ -30,6 +30,7 @@
   },
   "scripts": {
     "test": "vp test run",
+    "visual": "node test/visual-examples.ts && vlmkit check integrity test-results/visual/index.html && vlmkit check a11y contrast test-results/visual/index.html",
     "check": "vp check",
     "typecheck": "vp check --no-fmt --no-lint",
     "build": "vp pack",
@@ -38,13 +39,15 @@
   },
   "dependencies": {
     "@excalidraw/excalidraw": "0.18.1",
+    "@mizchi/vlmkit-judge": "0.30.0",
     "esbuild": "0.27.4",
-    "playwright": "1.56.1",
+    "playwright": "1.61.1",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },
   "devDependencies": {
     "@mizchi/mutator": "0.5.9",
+    "@mizchi/vlmkit": "0.30.0",
     "@types/node": "24.19.5",
     "@types/react": "18.3.33",
     "@types/react-dom": "18.3.7",

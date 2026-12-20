@@ -22,6 +22,7 @@ function run(args: string[], input = "") {
 
 test("標準入力を検査し、ファイルを作らずに編集可能な要素と ID を返す", () => {
   const { report } = run(["lint", "-"], source);
+  expect(report).not.toHaveProperty("visual");
   expect(report).toMatchObject({
     ok: true,
     command: "lint",
@@ -30,6 +31,30 @@ test("標準入力を検査し、ファイルを作らずに編集可能な要�
     quality: { editable: 1, total: 1 },
     elements: [{ id: "box", type: "rectangle" }],
   });
+});
+
+test("描画後の文字の衝突を報告し、strict では図を保存しない", (t) => {
+  const dir = mkdtempSync(resolve(tmpdir(), "excalictl-visual-"));
+  t.onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const out = resolve(dir, "review.excalidraw");
+  const svg = (x: number) => `<svg xmlns="http://www.w3.org/2000/svg">
+    <text id="api" x="120" y="60">Order API</text>
+    <text id="db" x="${x}" y="60">Database</text>
+  </svg>`;
+  const flags = ["--profile", "compact", "--visual"];
+  const clean = run(["validate", "-", ...flags, "--strict"], svg(420)).report;
+  expect(clean.visual).toEqual({ textRuns: 2, findings: [] });
+  expect(clean.ok).toBe(true);
+  const bad = run(["lint", "-", ...flags], svg(140)).report;
+  expect(bad.ok).toBe(true);
+  expect(bad.visual.findings).toContainEqual(
+    expect.objectContaining({ kind: "text-collision", selector: expect.stringMatching(/api.*db/) }),
+  );
+  expect(bad.warnings.join()).toContain("text-collision");
+  const strict = run(["convert", "-", out, ...flags, "--strict"], svg(140)).report;
+  expect(strict.error.code).toBe("STRICT");
+  expect(strict.visual).toEqual(bad.visual);
+  expect(existsSync(out)).toBe(false);
 });
 
 test("警告による中止と既存ファイルを区別し、警告と出力を保護する", (t) => {

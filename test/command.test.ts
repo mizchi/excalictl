@@ -53,6 +53,14 @@ test("標準入力と出力先を区別し、コマンド固有の引数を渡�
 });
 
 test("ファイルの読み込みやブラウザ起動の前に不正な組み合わせを拒否する", () => {
+  expect(parseCommand(["lint", "a", "--visual"])?.visual).toBe(true);
+  for (const args of [
+    ["convert", "a", "b.svg", "--plain"],
+    ["convert", "a", "b.mmd"],
+    ["patch", "a", "ops", "b.svg"],
+    ["diff", "a", "b"],
+  ])
+    expect(() => parseCommand([...args, "--visual"])).toThrow(/--visual/);
   expect(() => parseCommand([])).toThrow(/lint IN/);
   expect(() => parseCommand(["constructor"])).toThrow(/未対応のコマンド constructor/);
   expect(() => parseCommand(["lint", "a", "--plain"])).toThrow(/--plain/);

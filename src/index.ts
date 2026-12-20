@@ -34,6 +34,7 @@ export type {
   Fidelity,
   Operation,
   Quality,
+  VisualReport,
   Result,
   Scene,
   SourceResult,
@@ -48,7 +49,7 @@ function bindingId(value: unknown) {
 export async function openEditor(): Promise<Editor> {
   const { outputFiles } = await build({
     stdin: {
-      contents: `export {convertToExcalidrawElements, restoreElements, exportToSvg, loadFromBlob, newElementWith, serializeAsJSON} from "@excalidraw/excalidraw";
+      contents: `export {convertToExcalidrawElements, restoreElements, exportToSvg, getCommonBounds, loadFromBlob, newElementWith, serializeAsJSON} from "@excalidraw/excalidraw";
       export * from "./browser";`,
       resolveDir: import.meta.dirname,
     },
@@ -65,7 +66,7 @@ export async function openEditor(): Promise<Editor> {
     await page.addScriptTag({ content: outputFiles[0].text });
     const convert: Editor["convert"] = async (
       source,
-      { text, profile, nativeOnly }: ConvertOptions = {},
+      { text, profile, nativeOnly, visual }: ConvertOptions = {},
     ) => {
       check(Buffer.byteLength(source) <= maxBytes, "入力は 2 MiB までです");
       check(profile === undefined || ["compact", "import"].includes(profile), "未対応の profile");
@@ -116,12 +117,16 @@ export async function openEditor(): Promise<Editor> {
         change = { id: text.slice(0, split), text: text.slice(split + 1) };
       }
       warnings.push(...(parsed?.warnings ?? []));
-      const { svg, json, before, adjustments } = await page.evaluate((data) => sdk.render(data), {
-        scene,
-        items: parsed?.items,
-        files,
-        change,
-      });
+      const { svg, json, before, adjustments, report } = await page.evaluate(
+        (data) => sdk.render(data),
+        {
+          scene,
+          visual,
+          items: parsed?.items,
+          files,
+          change,
+        },
+      );
       warnings.push(...adjustments);
       check(
         Buffer.byteLength(svg) <= maxBytes && Buffer.byteLength(json) <= maxBytes,
@@ -223,12 +228,23 @@ export async function openEditor(): Promise<Editor> {
         total: elements.length,
         images,
       };
+      for (const finding of report?.findings ?? []) {
+        warnings.push(`${finding.selector ?? "visual"}: ${finding.kind} ${finding.message}`);
+      }
       const fidelity = parsed?.rasterized
         ? "rasterized"
         : warnings.length
           ? "approximate"
           : "exact";
-      return { svg, json, elements, warnings, quality, fidelity };
+      return {
+        svg,
+        json,
+        elements,
+        warnings,
+        quality,
+        fidelity,
+        ...(report && { visual: report }),
+      };
     };
     const patch: Editor["patch"] = async (
       source,
@@ -267,8 +283,8 @@ export async function openEditor(): Promise<Editor> {
       return result;
     };
     const lint: Editor["lint"] = async (source, options) => {
-      const { quality, warnings, fidelity } = await convert(source, options);
-      return { quality, warnings, fidelity };
+      const { quality, warnings, fidelity, visual } = await convert(source, options);
+      return { quality, warnings, fidelity, ...(visual && { visual }) };
     };
     const sync: Editor["sync"] = async (source, edited, { profile }: SyncOptions = {}) => {
       check(

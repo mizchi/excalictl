@@ -3,3 +3,4 @@ test-results/
 *.tgz
 dist/
 .mutator/
+.vlmkit/

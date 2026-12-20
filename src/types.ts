@@ -129,7 +129,17 @@ export interface Quality {
   images: string[];
 }
 export type Fidelity = "exact" | "approximate" | "rasterized";
+export interface VisualReport {
+  textRuns: number;
+  findings: {
+    kind: string;
+    severity: "warn" | "fail";
+    selector?: string;
+    message: string;
+  }[];
+}
 export interface Result {
+  visual?: VisualReport;
   fidelity: Fidelity;
   svg: string;
   json: string;
@@ -149,6 +159,7 @@ export interface Change {
   after: unknown;
 }
 export interface ConvertOptions {
+  visual?: boolean;
   profile?: "compact" | "import";
   text?: string;
   nativeOnly?: boolean;
@@ -164,7 +175,7 @@ export interface Editor {
   lint(
     input: string,
     options?: ConvertOptions,
-  ): Promise<Pick<Result, "quality" | "warnings" | "fidelity">>;
+  ): Promise<Pick<Result, "quality" | "warnings" | "fidelity" | "visual">>;
   convert(input: string, options?: ConvertOptions): Promise<Result>;
   patch(
     input: string,
@@ -185,6 +196,7 @@ export interface Rename {
 }
 // Chromium で呼び出す SDK のうち、この変換経路で使用する範囲。
 export interface SceneSdk {
+  getCommonBounds(elements: Element[]): [number, number, number, number];
   restoreElements(items: Item[], localElements: null): Element[];
   convertToExcalidrawElements(
     items: (Item | Pick<Item, "x" | "y" | "type" | "text" | "fontFamily" | "fontSize">)[],

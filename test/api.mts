@@ -1,7 +1,15 @@
-import { defineDiagram, openEditor, type Editor, type Operation } from "excalictl";
+import {
+  defineDiagram,
+  openEditor,
+  type Editor,
+  type Operation,
+  type VisualReport,
+} from "excalictl";
 import type { CliReport } from "excalictl/cli";
 
 export function readReport(report: CliReport) {
+  const visual: VisualReport | undefined = report.visual;
+  if (visual?.findings.length) return visual.findings[0].kind;
   if (!report.ok) return report.error.code;
   if (report.command === "validate") return report.quality.editable;
   if (report.command === "sync") return report.boxes.length;

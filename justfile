@@ -6,6 +6,9 @@ setup:
 test:
     pnpm test
 
+visual: build
+    pnpm run visual
+
 check:
     pnpm run check
 

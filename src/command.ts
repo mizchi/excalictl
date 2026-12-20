@@ -2,7 +2,7 @@ import { parseArgs } from "node:util";
 import { check } from "./scene.ts";
 
 export const usage =
-  "lint IN | validate IN | convert IN OUT [--plain] | edit IN OUT --text ID=TEXT | diff BASE NEXT | merge BASE LEFT RIGHT OUT | patch IN OPS.json OUT | layout IN OUT.svg | sync ORIGINAL.svg EDITED OUT.svg [--profile compact|import] [--strict]";
+  "lint IN | validate IN | convert IN OUT [--plain] | edit IN OUT --text ID=TEXT | diff BASE NEXT | merge BASE LEFT RIGHT OUT | patch IN OPS.json OUT | layout IN OUT.svg | sync ORIGINAL.svg EDITED OUT.svg [--profile compact|import] [--strict]\n--visual: lint / validate / convert / edit で Excalidraw の描画結果を検査する";
 
 const arity = {
   lint: 1,
@@ -28,6 +28,7 @@ export function parseCommand(args: string[]) {
       strict: { type: "boolean" },
       profile: { type: "string" },
       plain: { type: "boolean" },
+      visual: { type: "boolean" },
     },
   });
   const [command, ...paths] = positionals;
@@ -44,6 +45,10 @@ export function parseCommand(args: string[]) {
   );
   const out = ["convert", "edit", "merge"].includes(command) || editing ? paths.pop() : undefined;
   const graph = command === "convert" ? out?.match(/\.(mmd|d2)$/)?.[1] : undefined;
+  check(
+    !values.visual || !(compare || editing || graph || values.plain),
+    "--visual は lint / validate / convert / edit の Excalidraw 出力にだけ指定できます",
+  );
   check(
     !values.plain || (command === "convert" && out?.endsWith(".svg")),
     "--plain は convert IN OUT.svg のみ指定できます",
@@ -70,5 +75,6 @@ export function parseCommand(args: string[]) {
     profile,
     strict: values.strict,
     plain: values.plain,
+    visual: values.visual,
   };
 }
