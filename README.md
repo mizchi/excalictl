@@ -183,6 +183,37 @@ excalictl convert node_modules/excalictl/examples/patterns/decision.svg decision
 
 分岐図の矢印は接続先を動かすと追従する。シーケンス図の矢印は時系列の位置を保つ独立した線。グラフは図形として編集できる。数値を変えたときの自動再計算は行わない。
 
+### スライドに埋め込む
+
+[スライド用の作図例](examples/slides.ts) は、架空の注文画面の改善を 12 枚で説明する。AI には図と一緒に、全幅か本文の横かを指定する。横長の分岐図を本文横に縮めると、最小文字は約 12.5 px になる。同じ要素を縦に並べた例では約 24.5 px になる。
+
+| 1280×720 のスライドでの配置 | 図の例                                                                                     |
+| --------------------------- | ------------------------------------------------------------------------------------------ |
+| 見出しの下に全幅で 1 図     | 処理時間の内訳、変更前後の比較、シーケンス図、分岐図、ガントチャート、折れ線グラフ、判定表 |
+| 本文の横に 1 図             | 横棒グラフ、優先度マトリクス、レイヤー図、100 個の点で示す割合、循環図、縦型の分岐図       |
+
+```sh
+just slides
+just cli lint test-results/slides/figures/decision-split.svg --visual --strict
+```
+
+[生成スクリプト](examples/build-slides.ts) は `test-results/slides/` を更新する。CI では `slide-examples` から取得できる。手で編集する場合はファイルを別の場所にコピーしておく。
+
+- `index.html` だけで、図と文字サイズを一覧で比較し、使いたい図をダウンロードできる。
+- `deck.md` は本編、`fit.md` は分岐図を同じ幅に置いた 2 枚の比較。Markdown に `![価格の確認手順](figures/decision-split.svg)` のように書く。
+- `figures/` はシーン入り SVG、`scenes/` は Excalidraw JSON、`source/` は変換前の SVG、`png/` は画像として貼るための 2 倍解像度の PNG。編集用に SVG か JSON を残す。
+- `report.json` に文字サイズの推定値、編集可能な要素数、フォントや矢尻などの変換警告、描画検査の結果を保存する。シーン入り SVG を再読込して確認する。シーケンス図の矢印とマトリクスの軸は固定位置の線で、箱には追従しない。
+
+この例の文字サイズは、見出し 1 行、画像枠が全幅 1136×516 px または本文横 574×516 px のときの値。採用した配置で最小文字が 20 px 未満なら生成を中止する。これは作例の目安で、通常の `--visual` は貼り付け先の倍率を判定しない。
+
+隣にローカル SVG 対応の [explainer](https://github.com/mizchi/explainer) があれば、次の手順で単体で開ける HTML スライドを作れる。スライドでは画像として表示し、書き出した `slide-NN.svg` を Excalidraw で編集できる。
+
+```sh
+builder=../explainer/skills/d2-slides/assets/build-deck.mjs
+node "$builder" test-results/slides/deck.md --out test-results/slides/built
+node "$builder" test-results/slides/fit.md --out test-results/slides/fit
+```
+
 ## Node.js API
 
 TypeScript からは図形の配列を扱う `shapesToSvg`、箱と矢印を定義する `defineDiagram`、変換と編集を行う `openEditor` を使える。以下の `examples/` と `just` を使う例は[リポジトリのセットアップ](#リポジトリで試す)後に実行する。

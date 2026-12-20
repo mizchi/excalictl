@@ -45,6 +45,13 @@ jobs:
           name: visual-examples
           path: test-results/visual/
           retention-days: 14
+      - name: Check editable slide figures and label sizes
+        run: node examples/build-slides.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: slide-examples
+          path: test-results/slides/
+          retention-days: 14
       - name: Check the built CLI's stdin and JSON contract
         run: |
           node dist/cli.js lint - --profile compact --visual --strict < examples/loop.compact.svg > "$RUNNER_TEMP/diagram.json"

@@ -9,6 +9,9 @@ test:
 visual: build
     pnpm run visual
 
+slides: build
+    node examples/build-slides.ts
+
 check:
     pnpm run check
 
