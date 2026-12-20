@@ -1,4 +1,4 @@
-# excalictl
+# <img src="docs/images/excalictl.png" width="36" height="36" align="center" alt=""> excalictl
 
 [English](README.md) · **日本語**
 
@@ -44,6 +44,8 @@ excalictl --help
 excalictl convert node_modules/excalictl/examples/loop.compact.svg loop.svg --profile compact --visual --strict &&
   excalictl open loop.svg --local
 ```
+
+![ローカルエディタで loop.svg を開いた画面。コードレビューの流れと、編集・保存ボタンが見える](docs/images/local-preview.png)
 
 1. `convert` が返す JSON を確認する。この例では `quality.editable` が `21`、`warnings` が `[]` になる。`--visual` は文字の重なりや見切れを検査する。`--strict` を付けると、情報の欠落や描画の問題で警告が出たときに保存を中止する。
 2. ブラウザで「編集」を押し、箱を動かすか、ラベルをダブルクリックして書き換える。「プレビュー」で図全体を確認する。

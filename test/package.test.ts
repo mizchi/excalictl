@@ -13,6 +13,8 @@ test("npm パッケージに英日両方のガイドとエージェント用ス�
     expect(files).toContain(`${page}.md`);
     expect(files).toContain(`${page}.ja.md`);
   }
+  expect(files).toContain("docs/images/excalictl.png");
+  expect(files).toContain("docs/images/local-preview.png");
   expect(files).toContain("skills/excalictl/SKILL.md");
   expect(files).toContain("skills/excalictl/agents/openai.yaml");
 });

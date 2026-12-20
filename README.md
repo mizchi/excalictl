@@ -1,4 +1,4 @@
-# excalictl
+# <img src="docs/images/excalictl.png" width="36" height="36" align="center" alt=""> excalictl
 
 **English** · [日本語](README.ja.md)
 
@@ -44,6 +44,8 @@ Convert the bundled [code review workflow](examples/loop.compact.svg) into an SV
 excalictl convert node_modules/excalictl/examples/loop.compact.svg loop.svg --profile compact --visual --strict &&
   excalictl open loop.svg --local
 ```
+
+![The local editor previewing loop.svg, with a code review loop and controls to edit and save the diagram](docs/images/local-preview.png)
 
 1. Check the JSON from `convert`. This example returns `21` for `quality.editable` and `[]` for `warnings`. The `--visual` flag checks for overlapping or clipped text. With `--strict`, any warning about data loss or rendering stops the command before it writes a file.
 2. In the browser, select **編集** (Edit). Move a box or double-click a label to change its text. Select **プレビュー** (Preview) to fit the diagram on screen.
