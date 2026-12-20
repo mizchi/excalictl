@@ -22,7 +22,7 @@ excalictl --help
 
 以降の例はこのシェルで実行する。別プロセスから呼ぶ場合は `./node_modules/.bin/excalictl` を指定できる。`--ignore-scripts` は今回のインストールでスクリプトの実行を省く。`esbuild` は OS 別のバイナリを使う。
 
-> npm の `0.1.0` は `--local`、`--open`、`--visual`、名前付きアイコン、`--library` に未対応。試すには[開発と検証](#開発と検証)の手順で `just setup` を実行し、リポジトリのルートで以下の `excalictl` を `just cli` に置き換える。
+> `--local`、`--open`、`--visual`、名前付きアイコン、`--library` は `0.1.1` から使える。更新時は上記の手順でパッケージに対応する Chromium もインストールする。
 
 ## AI への指示例
 

@@ -1,6 +1,6 @@
 {
   "name": "excalictl",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Validate, patch and lay out SVG diagrams and Excalidraw scenes",
   "license": "MIT",
   "repository": {
