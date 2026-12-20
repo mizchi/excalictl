@@ -1,65 +1,78 @@
 # excalictl
 
-SVG と Excalidraw の図を検査して、要素 ID ごとに編集するローカル CLI と Node.js ライブラリ。人が調整した箱を固定し、追加した箱だけを配置できる。実験段階のため、原稿は手元に残す。
+**AI エージェントに SVG と Excalidraw の図を作成・検査・編集させるための CLI。**
 
-## npm から使う
+たとえば注文 API と DB の間に Redis を追加するとき、AI は矢印の ID と挿入する箱を指定する。`excalictl` が箱を配置し、矢印をつなぎ直す。人が Excalidraw で調整した位置やラベルも SVG 原稿に戻せる。
 
-Node.js 24.11 以上が必要。初回は同梱の図で動作を確認できる。Chromium は excalictl が使う Playwright のバージョンに合わせてインストールする。
+AI は短い SVG 原稿や JSON の操作列を書く。`excalictl` はローカルで処理し、編集できる要素や変換で失われる情報を JSON で返す。CLI 自体に AI の API キーは不要。
+
+[AI への指示例](#ai-への指示例) · [CLI](#cli) · [入力と保持範囲](#入力と保持範囲) · [図のパターン](#図のパターン) · [Node.js API](#nodejs-api) · [開発と検証](#開発と検証)
+
+## インストール
+
+Node.js 24.11 以上と pnpm を使う。プロジェクトのルートで [npm パッケージ](https://www.npmjs.com/package/excalictl) と、図の検査・変換に使う Chromium をインストールする。
 
 ```sh
 pnpm add -D --ignore-scripts excalictl
 pnpm dlx playwright@1.56.1 install chromium
-pnpm exec excalictl lint node_modules/excalictl/examples/loop.compact.svg --profile compact --strict
+export PATH="$PWD/node_modules/.bin:$PATH"
+excalictl --help
 ```
 
-pnpm 12 で `esbuild` のインストールスクリプトが未承認でも、通常は OS 別のバイナリを使える。上の例ではこのインストール時だけスクリプトを省く。
+以降の例はこのシェルで実行する。別プロセスから呼ぶ場合は `./node_modules/.bin/excalictl` を指定できる。`--ignore-scripts` は今回のインストールでスクリプトの実行を省く。`esbuild` は OS 別のバイナリを使う。
 
-## リポジトリで試す
+## AI への指示例
 
-Node.js 24.11 以上、pnpm 12、just を使う。初回の `just setup` で依存と Playwright の Chromium を用意し、配布用のファイルをビルドする。以降はリポジトリのルートで実行する。
+> `excalictl` で `order.compact.svg` を検査し、注文 API と DB の間に Redis を追加してください。元の箱の位置と ID は保ち、更新後の SVG 原稿と Excalidraw で編集できる図を別ファイルで保存してください。`--strict` で警告が出たら作業を止め、対象の要素と理由を教えてください。
+
+### 1. 原稿を検査して矢印の ID を調べる
+
+新しく図を作るときは、AI に次のような簡略原稿を書かせる。この例を `order.compact.svg` に保存する。`--profile compact` を指定すると、ID 付きの `text` は `x` と `y` を中心とする箱になり、`data-edge` から矢印の両端が決まる。箱と矢印を表示するには変換後の図を開く。
+
+```xml
+<svg xmlns="http://www.w3.org/2000/svg">
+  <text id="api" x="120" y="60">注文 API</text>
+  <text id="db" x="680" y="60">DB</text>
+  <path data-edge="api->db"/>
+</svg>
+```
 
 ```sh
-just setup
-just cli patch examples/service.svg examples/change.json patched.svg --strict
-just cli convert patched.svg review.excalidraw
-just cli lint review.excalidraw --strict
+excalictl lint order.compact.svg --profile compact --strict
 ```
 
-[注文処理の図](examples/service.svg) に [3 操作](examples/change.json) を適用する。API を右へ 40px 動かすと、API の 72px 下にある監査ログも動く。DB の位置を固定したままラベルを PostgreSQL に変更し、途中に Redis を挿入する。保存先が既に存在する場合は中止する。
+`lint` は Excalidraw に変換して読み戻し、編集可能な要素と接続を調べる。この例では `quality.editable` は 5（箱 2、ラベル 2、矢印 1）。`elements` から矢印の ID `api->db` を取得できる。
 
-```json
-[
-  ["move", "api", 40, 0],
-  ["text", "db", "PostgreSQL"],
-  ["insert", "api->db", "cache", "Redis"]
-]
-```
+### 2. Redis を挿入して Excalidraw に渡す
 
-## 図のパターン
-
-[作図パターン早見表](examples/patterns.ts) は下の8例を1枚にまとめ、用途と編集のヒントを添える。`patterns.excalidraw` を開くと、見出しや説明を含めずに図ごとに選んでコピーできる。
+`patch` に JSON の操作列を標準入力から渡す。更新した原稿を `cached.compact.svg` に保存し、成功したら `review.excalidraw` に変換する。
 
 ```sh
-just build
-node examples/patterns.ts > patterns.svg
-just cli convert patterns.svg patterns.excalidraw
+printf '%s\n' '[["insert", "api->db", "cache", "Redis"]]' |
+  excalictl patch order.compact.svg - cached.compact.svg --profile compact --strict &&
+  excalictl convert cached.compact.svg review.excalidraw --profile compact --strict
 ```
 
-各画像から SVG 原稿を開ける。たとえば分岐図を Excalidraw で編集するには `just cli convert examples/patterns/decision.svg decision.excalidraw` を実行する。
+`convert` の結果で `quality.connections.retained` が 2、`elements` に `api->cache` と `cache->db` があれば、両方の矢印がつながっている。
 
-| [分岐図](examples/patterns/decision.svg)                     | [シーケンス図](examples/patterns/sequence.svg)                |
-| ------------------------------------------------------------ | ------------------------------------------------------------- |
-| ![ひし形から2つの処理に分岐](examples/patterns/decision.svg) | ![3者のリクエストと応答](examples/patterns/sequence.svg)      |
-| [集合図](examples/patterns/sets.svg)                         | [軌道図](examples/patterns/orbits.svg)                        |
-| ![半透明の円を重ねた集合図](examples/patterns/sets.svg)      | ![中心を共有する回転楕円](examples/patterns/orbits.svg)       |
-| [時系列グラフ](examples/patterns/series.svg)                 | [ドーナツグラフ](examples/patterns/allocation.svg)            |
-| ![曲線と基準線を持つ時系列](examples/patterns/series.svg)    | ![円弧を組み合わせた構成比](examples/patterns/allocation.svg) |
-| [チップと配線](examples/patterns/circuit.svg)                | [重ねたカード](examples/patterns/cards.svg)                   |
-| ![個別に編集できる配線](examples/patterns/circuit.svg)       | ![回転した矩形と署名](examples/patterns/cards.svg)            |
+**`--strict` は警告が 1 件でもあれば、そのコマンドの出力ファイルを作らずに止まる。** AI は `warnings` を読んで、失われる情報を人に伝える。
 
-分岐図の矢印は接続先を動かすと追従する。シーケンス図の矢印は時系列の位置を保つ独立した線。グラフは図形として編集できる。数値を変えたときの自動再計算は行わない。
+### 3. 人の編集を原稿に戻す
+
+人が `review.excalidraw` を Excalidraw で開き、DB を PostgreSQL に改名して `edited.excalidraw` として保存する。AI は `diff` で変更を確認する。`sync` の第 1 引数は、人に渡した図の変換元 `cached.compact.svg`。
+
+```sh
+excalictl diff review.excalidraw edited.excalidraw
+excalictl sync cached.compact.svg edited.excalidraw updated.compact.svg --profile compact --strict
+```
+
+改名だけなら `sync` の `ops` は `[["text", "db", "PostgreSQL"]]` になる。次の編集には `updated.compact.svg` を使う。
+
+`sync` は矩形の移動と文字の変更に対応する。移動に伴って矢印の経路を再計算する場合は警告する。色の変更や図形の削除など原稿で再現できない編集があれば保存を中止する。その場合は `edited.excalidraw` を残すか、`excalictl convert edited.excalidraw edited.svg` でシーンごと保存する。
 
 ## CLI
+
+既存の出力ファイルは上書きしない。実験段階のため、原稿と人が編集したファイルはそれぞれ手元に残しておく。
 
 | 操作                               | 振る舞い                                                                                                         |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -73,23 +86,15 @@ just cli convert patterns.svg patterns.excalidraw
 | `diff BASE NEXT`                   | シーンを要素 ID ごとに比較。時刻、乱数、文字数に伴う中央揃えの変化を除外する                                     |
 | `merge BASE LEFT RIGHT OUT`        | 3 つのシーンを属性単位でマージ。競合する変更があれば終了コード 1 で中止する                                      |
 
-通常の警告は標準エラーと出力 JSON の `warnings` に出る。`--strict` は警告が1件でもあれば保存せず終了コード 1 で止まる。変換後の図で警告が消えても、変換前の書式は戻らない。
+### AI エージェントや explainer から呼ぶ
 
-変換と lint の `fidelity` は今回の処理についての判定。`exact` は対応範囲で警告なし、`approximate` は余白の再計算や図形の近似などの警告あり、`rasterized` は今回 PNG 化した要素あり。ピクセルの一致は検査しない。未対応の入力はエラーで止める。既存の PNG を読み直した場合も画像の ID は `quality.images` に残る。
-
-### explainer などの外部ツールから呼ぶ
-
-パッケージの `bin` にある `excalictl` を子プロセスで実行する。パスは呼び出し元の作業ディレクトリを基準にし、引数は配列で渡す。ファイル入力のうち1つを `-` にすると標準入力から UTF-8 で読む（各入力は 2 MiB まで）。図は指定したファイルへ書き出す。既存ファイルは上書きしない。
+子プロセスで `excalictl` を実行し、引数は配列で渡す。パスは呼び出し元の作業ディレクトリが基準。入力のうち 1 つを `-` にすると標準入力から UTF-8 で読める。次の例では同梱の原稿を標準入力に渡す。
 
 ```sh
-excalictl validate - --profile compact --strict < examples/loop.compact.svg
-excalictl convert examples/loop.compact.svg review.excalidraw --profile compact --strict
-excalictl patch review.excalidraw - edited.excalidraw --strict <<'JSON'
-[["text", "fix", "修正する"]]
-JSON
+excalictl validate - --profile compact --strict < node_modules/excalictl/examples/loop.compact.svg
 ```
 
-ヘルプを除き、標準出力は処理ごとに JSON オブジェクト1件。標準エラーには人向けの診断を出す。TypeScript では `import type { CliReport } from "excalictl/cli"` で応答型を使える。プロセスの起動失敗や JSON の欠落、未知の `schemaVersion` は呼び出し側で失敗として扱う。
+ヘルプを除き、標準出力は JSON オブジェクト 1 件。人向けの診断は標準エラーに出る。TypeScript からは `import type { CliReport } from "excalictl/cli"` で応答型を使える。
 
 | 条件         | 受け取る値                                                                                                                               |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
@@ -97,18 +102,11 @@ JSON
 | 終了コード 0 | `ok: true`。検査と変換では `quality`、`fidelity`、`elements`。原稿の編集では `boxes`、同期では `ops`、差分では `changes`。保存先は `out` |
 | 終了コード 1 | `ok: false` と `error.code`、`error.message`。警告で中止したときも `warnings` を取得できる                                               |
 
-エラーの分岐には `error.code` を使う。`USAGE` は引数、`INPUT` は読み込み、`EDITOR` はブラウザ起動、`PROCESSING` は図の検査・変換、`STRICT` は警告による保存中止、`OUTPUT_EXISTS` は出力先の重複、`OUTPUT` はその他の書き込みエラーを示す。
+1. 終了コードと `ok` を確認する。起動失敗、JSON の欠落、未知の `schemaVersion` は失敗として扱う。
+2. 成功時も `warnings` を確認する。警告で止めるには `--strict` を付ける。変換後の図を再検査しても、変換時に失われた書式は戻らない。
+3. `lint` と `convert` では `quality` で文字・接続の保持数と画像の ID を確認する。`fidelity` は今回の処理の判定で、`exact` は対応範囲で警告なし、`approximate` は近似や余白の再計算などの警告あり、`rasterized` は PNG 化した要素あり。ピクセルの一致は検査しない。
 
-### 人が編集した結果を原稿へ戻す
-
-`review.excalidraw` を Excalidraw で開き、箱の移動や改名をして `edited.excalidraw` に保存する。
-
-```sh
-just cli diff review.excalidraw edited.excalidraw
-just cli sync patched.svg edited.excalidraw updated.svg
-```
-
-最初に変換した原稿を指定する。原稿に反映した図を再変換して照合し、色変更や削除など再現できない変更があれば保存を止める。移動した箱の矢印は経路を再計算することがある。複雑な編集を残すときは `convert edited.excalidraw updated.svg` でシーンごと保存する。
+失敗時は `error.code` で分岐する。`USAGE` は引数、`INPUT` は読み込み、`EDITOR` はブラウザ起動、`PROCESSING` は図の検査・変換、`STRICT` は警告による保存中止、`OUTPUT_EXISTS` は出力先の重複、`OUTPUT` はその他の書き込みエラーを示す。
 
 ### パッチと配置
 
@@ -130,15 +128,46 @@ just cli sync patched.svg edited.excalidraw updated.svg
 
 ## 入力と保持範囲
 
-- 原本の編集では DOM で構造を確認し、変更した属性値と文字列だけを原文に書き戻す。操作を空配列にすると同形式でバイト列が一致する。UTF-8 の BOM、改行、コメント、引用符も保持する。通常の SVG 原稿とシーン入り SVG は別扱いで、後者の変更時には SDK が全体を再生成する。
-- 原本の保持範囲には一部の CSS、グラデーション、ローカル参照も含む。変換の範囲はこれより狭い。変換には単色の基本図形、文字、線、パス、平行移動、一部の図形の回転を使う。未対応の要素、スクリプト、イベント、外部参照は拒否する。検査はこの編集経路専用で、任意のページへの埋め込み用サニタイザーには使えない。
-- `--profile compact` は [簡略原稿](examples/loop.compact.svg) 用。ID 付き text を中心座標指定の箱に変え、data-edge の端点を求める。ID のない text は独立した注記になる。
-- `--profile import` は変換時のみに使う。特定の Mermaid、D2、Vega の生成 SVG やアイコンを対象とする。パスの近似、グループの展開、追従しない辺や PNG 化は警告を確認する。
-- 入力・出力と展開後のシーンは各 2 MiB まで。編集対象は500要素、パッチは250操作まで。Excalidraw 0.18.1 で検証した。
+| 入力                                  | CLI での扱い                                                                                                             |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| [簡略原稿](examples/loop.compact.svg) | `--profile compact` を指定する。ID 付きの文字は箱に、ID のない文字は注記になる。                                         |
+| [通常の SVG](examples/service.svg)    | 原稿の文字や座標を直接変えるには `patch`、Excalidraw に渡すには `convert` を使う。                                       |
+| Mermaid、D2、Vega などが出力した SVG  | `lint --profile import` で検査する。パスの近似、グループの展開、接続解除、PNG 化の警告を確認してから同じ指定で変換する。 |
+| `.excalidraw`、シーン入り SVG         | Excalidraw の編集データを読み込む。編集すると SDK が図全体を再生成する。`diff` と `merge` はこの 2 形式を比較する。      |
+
+通常 SVG の `patch` は DOM で構造を確認し、変更した属性値と文字列を原文に書き戻す。UTF-8 の BOM、改行、コメント、引用符や、一部の CSS、グラデーション、ローカル参照も保持する。空の操作列 `[]` ではバイト列が一致する。
+
+Excalidraw への変換は、単色の基本図形、文字、線、パス、平行移動、一部の図形の回転に対応する。未対応の要素、スクリプト、イベント、外部参照は拒否する。この検査は図の編集用で、任意のページへの埋め込み用サニタイザーには使えない。
+
+入出力と展開後のシーンはそれぞれ 2 MiB、編集対象は 500 要素、パッチは 250 操作まで。Excalidraw 0.18.1 で検証した。
+
+## 図のパターン
+
+npm パッケージには次の 8 例が入っている。たとえば分岐図は 13 要素すべてを編集できるが、フォントや矢尻の形は変わる。`lint` の `warnings` を確認し、変更を受け入れられる場合に `convert` を実行する。
+
+```sh
+excalictl lint node_modules/excalictl/examples/patterns/decision.svg
+excalictl convert node_modules/excalictl/examples/patterns/decision.svg decision.excalidraw
+```
+
+| [分岐図](examples/patterns/decision.svg)                     | [シーケンス図](examples/patterns/sequence.svg)                |
+| ------------------------------------------------------------ | ------------------------------------------------------------- |
+| ![ひし形から2つの処理に分岐](examples/patterns/decision.svg) | ![3者のリクエストと応答](examples/patterns/sequence.svg)      |
+| [集合図](examples/patterns/sets.svg)                         | [軌道図](examples/patterns/orbits.svg)                        |
+| ![半透明の円を重ねた集合図](examples/patterns/sets.svg)      | ![中心を共有する回転楕円](examples/patterns/orbits.svg)       |
+| [時系列グラフ](examples/patterns/series.svg)                 | [ドーナツグラフ](examples/patterns/allocation.svg)            |
+| ![曲線と基準線を持つ時系列](examples/patterns/series.svg)    | ![円弧を組み合わせた構成比](examples/patterns/allocation.svg) |
+| [チップと配線](examples/patterns/circuit.svg)                | [重ねたカード](examples/patterns/cards.svg)                   |
+| ![個別に編集できる配線](examples/patterns/circuit.svg)       | ![回転した矩形と署名](examples/patterns/cards.svg)            |
+
+分岐図の矢印は接続先を動かすと追従する。シーケンス図の矢印は時系列の位置を保つ独立した線。グラフは図形として編集できる。数値を変えたときの自動再計算は行わない。
 
 ## Node.js API
 
-### 型付きの図形を SVG と Excalidraw の間で往復する
+TypeScript からは図形の配列を扱う `shapesToSvg`、箱と矢印を定義する `defineDiagram`、変換と編集を行う `openEditor` を使える。以下の `examples/` と `just` を使う例は[リポジトリのセットアップ](#リポジトリで試す)後に実行する。
+
+<details>
+<summary>型付きの図形を SVG と Excalidraw の間で往復する</summary>
 
 [図形の例](examples/shapes.ts) は曲線、グループ、ひし形、接続した矢印、ラベル付き矩形、筆圧のある線を組み合わせる。
 
@@ -181,7 +210,10 @@ try {
 - 通常 SVG への書き出しでは両端の接続と標準の矩形ラベル（`箱のID.label`）を復元する。グループ内のラベルは箱と同じ階層で箱の直後に置く。既存の階層や重なり順が変わる場合は警告する。ラベルが別のグループに属している場合は、そのグループを保ち、箱との接続を外すことを警告する。
 - 片端だけの接続、手描きの揺れ、角丸や模様などが失われる場合も警告する。複数行の文字、塗りのある複合パス、グループの回転はこの経路では未対応。線は近似後に各256点、手描き線を含む全体で5000点まで。
 
-### TypeScript で原稿を書いて Excalidraw で編集する
+</details>
+
+<details>
+<summary>TypeScript で原稿を書いて Excalidraw で編集する</summary>
 
 `defineDiagram` は箱の ID と有向辺を定義から推論する。たとえば下の定義では `move` の対象は `"api"` と `"db"`、`insert` で分割できる辺は `"api->db"` だけになる。
 
@@ -224,7 +256,10 @@ node examples/diagram.ts > diagram.excalidraw
 node examples/diagram.ts edited.excalidraw > updated.json
 ```
 
-### 既存の SVG に操作を適用する
+</details>
+
+<details>
+<summary>既存の SVG に操作を適用する</summary>
 
 ```ts
 import { readFileSync } from "node:fs";
@@ -243,7 +278,39 @@ try {
 
 同じ editor を複数の図で再利用できる。ライブラリは結果と警告を返す。書き込み可否は呼び出し元が決める。[公開 API の型](src/types.ts) は実装と共有している。`patch` は入力の種類に応じて `SourceResult` か `Result` を返す。元の SVG の座標を読むときは `"boxes" in result`、シーンの要素を読むときは `"elements" in result` で判別する。
 
+</details>
+
 ## 開発と検証
+
+### リポジトリで試す
+
+Node.js 24.11 以上、pnpm 12、just を使う。初回の `just setup` で依存と Playwright の Chromium を用意し、配布用のファイルをビルドする。以降はリポジトリのルートで実行する。
+
+```sh
+just setup
+just cli patch examples/service.svg examples/change.json patched.svg --strict
+just cli convert patched.svg service.excalidraw
+just cli lint service.excalidraw --strict
+```
+
+[注文処理の図](examples/service.svg) に [3 操作](examples/change.json) を適用する。API を右へ 40px 動かすと、API の 72px 下にある監査ログも動く。DB の位置を固定したままラベルを PostgreSQL に変更し、途中に Redis を挿入する。保存先が既に存在する場合は中止する。
+
+```json
+[
+  ["move", "api", 40, 0],
+  ["text", "db", "PostgreSQL"],
+  ["insert", "api->db", "cache", "Redis"]
+]
+```
+
+[作図パターン早見表](examples/patterns.ts) は 8 例を 1 枚にまとめ、用途と編集のヒントを添える。`patterns.excalidraw` を開くと、見出しや説明を含めずに図ごとに選んでコピーできる。
+
+```sh
+node examples/patterns.ts > patterns.svg
+just cli convert patterns.svg patterns.excalidraw
+```
+
+### 検査とテスト
 
 ```sh
 just check
