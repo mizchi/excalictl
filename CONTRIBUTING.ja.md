@@ -64,7 +64,7 @@ just mutate --since main
 
 ## npm への公開
 
-メンテナーは `package.json` のバージョンを更新し、配布ファイルを確認して、レビュー済みの変更を `main` にマージする。
+メンテナーは `package.json` のバージョンを更新し、`.github/releases/v<version>.md` に使用例と移行時の注意点を書く。タグを含む全履歴がある環境で [git-cliff](https://git-cliff.org) を使って `just changelog` を実行する。生成した[変更履歴](CHANGELOG.md)を差分と照合し、貢献者の表記を確認してからリリース PR を `main` にマージする。
 
 ```sh
 just check
@@ -75,4 +75,4 @@ npm pack --dry-run --ignore-scripts
 
 CI が通ったコミットに `package.json` と一致する `v<version>` タグを付けて push する。[release.yml](https://github.com/mizchi/excalictl/blob/main/.github/workflows/release.yml) はバージョン照合、検査とテスト、アーカイブ作成、ビルドした CLI とギャラリーの検査を行う。npm の Trusted Publisher に登録した `mizchi/excalictl` のこのワークフローのうち、公開ジョブだけが OIDC で検査済みアーカイブを公開する。
 
-通常版は `latest`、プレリリース版は `next` を更新する。`npm view excalictl dist-tags --json` でタグを確認し、新しいプロジェクトに公開版をインストールして[クイックスタート](README.ja.md#クイックスタート)を試す。
+公開前に概要と変更履歴の該当箇所を確認し、npm への公開後に別のジョブがその内容で GitHub Release を作成する。通常版は `latest`、プレリリース版は `next` を更新する。`npm view excalictl dist-tags --json` でタグを確認し、新しいプロジェクトに公開版をインストールして[クイックスタート](README.ja.md#クイックスタート)を試す。

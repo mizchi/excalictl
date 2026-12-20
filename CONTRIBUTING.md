@@ -64,7 +64,7 @@ The mutation job covers the PR diff and modules affected by changed tests. Pushe
 
 ## Publishing to npm
 
-Maintainers prepare a release by updating the version in `package.json`, checking the archive contents, and merging the reviewed change into `main`.
+Maintainers update the version in `package.json` and write a short guide in `.github/releases/v<version>.md` with an example and any migration steps. Run `just changelog` with [git-cliff](https://git-cliff.org) and a full checkout including tags. Review the generated [changelog](CHANGELOG.md) against the diff and check contributor credits before merging the release PR into `main`.
 
 ```sh
 just check
@@ -75,4 +75,4 @@ npm pack --dry-run --ignore-scripts
 
 After CI passes, tag the tested commit with `v<version>` matching `package.json` and push that tag. [release.yml](https://github.com/mizchi/excalictl/blob/main/.github/workflows/release.yml) verifies the version, runs checks and tests, builds the archive, and checks the built CLI and gallery. Only the publish job uses OIDC. npm trusts this workflow in `mizchi/excalictl` to publish the tested archive.
 
-Stable versions update `latest` and prereleases update `next`. Verify the expected tag with `npm view excalictl dist-tags --json`. Install the released version in a clean project and run the [quick start](README.md#quick-start).
+The workflow checks the summary and changelog entry before publishing. After npm succeeds, a separate job creates the GitHub Release from those notes. Stable versions update `latest` and prereleases update `next`. Verify the expected tag with `npm view excalictl dist-tags --json`. Install the released version in a clean project and run the [quick start](README.md#quick-start).
