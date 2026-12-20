@@ -2,6 +2,12 @@
 
 Generated from the commit history by [git-cliff](https://git-cliff.org). See [Contributing](CONTRIBUTING.md#publishing-to-npm) to prepare a release.
 
+## 0.1.5 (2026-12-20)
+
+### Documentation
+
+- Use English labels for the code review diagram in both READMEs
+
 ## 0.1.4 (2026-12-20)
 
 ### Documentation
