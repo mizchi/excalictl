@@ -22,7 +22,7 @@ excalictl --help
 
 以降の例はこのシェルで実行する。別プロセスから呼ぶ場合は `./node_modules/.bin/excalictl` を指定できる。`--ignore-scripts` は今回のインストールでスクリプトの実行を省く。`esbuild` は OS 別のバイナリを使う。
 
-> npm の `0.1.0` は `--open`、`--visual`、名前付きアイコン、`--library` に未対応。試すには[開発と検証](#開発と検証)の手順で `just setup` を実行し、リポジトリのルートで以下の `excalictl` を `just cli` に置き換える。
+> npm の `0.1.0` は `--local`、`--open`、`--visual`、名前付きアイコン、`--library` に未対応。試すには[開発と検証](#開発と検証)の手順で `just setup` を実行し、リポジトリのルートで以下の `excalictl` を `just cli` に置き換える。
 
 ## AI への指示例
 
@@ -92,7 +92,30 @@ excalictl sync cached.compact.svg edited.excalidraw updated.compact.svg --profil
 | `diff BASE NEXT`                   | シーンを要素 ID ごとに比較。時刻、乱数、文字数に伴う中央揃えの変化を除外する                                     |
 | `merge BASE LEFT RIGHT OUT`        | 3 つのシーンを属性単位でマージ。競合する変更があれば終了コード 1 で中止する                                      |
 
-### ブラウザで編集する
+### ローカルでプレビュー・編集する
+
+```sh
+# 同梱の図を開く
+excalictl open examples/loop.compact.svg --profile compact --local
+
+# 空のキャンバスから描く
+excalictl --local
+
+# 変換結果をファイルに保存してから開く
+excalictl convert input.svg review.excalidraw --local --visual
+```
+
+図を指定するとプレビューで開く。「編集」に切り替えて図形を動かしたり、ラベルをダブルクリックして書き換えたりできる。「プレビュー」に戻すと図全体が画面に収まる。保存はブラウザのダウンロード機能を使う。原稿や変換結果は上書きしない。
+
+- 「SVG 保存」はシーン入りの `*.edited.svg` を作る。「.excalidraw 保存」または Ctrl / ⌘ + S は `*.edited.excalidraw` を作る。どちらも `diff` や `sync` の入力に使える。
+- 保存時に CLI が再読込を検証する。`--visual` で起動した場合は描画も検査する。保存時に警告が出たら内容を確認する。`--strict` では警告があれば保存を中止する。
+- 検証に失敗したときや CLI を先に終了したときは「未検証のコピーを退避」で `*.backup.excalidraw` を手元に残せる。退避した図が CLI の対応範囲を超えている場合は、Excalidraw で開いて修正する。
+
+サーバーは `127.0.0.1` にだけ接続を受け付け、図、エディタ、フォントをローカルで配信する。図のデータは URL に含めない。自動保存は行わない。**再読み込みや終了の前に保存**し、ターミナルで Ctrl+C を押してサーバーを止める。
+
+explainer などからは `excalictl open review.svg --local --no-open` を使う。標準出力の JSON から `localUrl` を読み、必要な間だけ子プロセスを維持する。URL を知っている同じ端末のプロセスは図を読めるので、URL の共有は避ける。`--no-open` を省くと既定のブラウザを起動して `opened: "local"` を返す。`--local` と `--open` は併用できない。
+
+### 公式サイトで編集する
 
 ```sh
 excalictl --open
@@ -144,7 +167,7 @@ excalictl validate - --profile compact --strict < node_modules/excalictl/example
 2. 成功時も `warnings` を確認する。警告で止めるには `--strict` を付ける。変換後の図を再検査しても、変換時に失われた書式は戻らない。
 3. `lint` と `convert` では `quality` で文字・接続の保持数と画像の ID を確認する。`fidelity` は今回の処理の判定で、`exact` は対応範囲で警告なし、`approximate` は近似や余白の再計算などの警告あり、`rasterized` は PNG 化した要素あり。ピクセルの一致は検査しない。
 
-失敗時は `error.code` で分岐する。`USAGE` は引数、`INPUT` は読み込み、`EDITOR` は変換用 Chromium の起動、`PROCESSING` は図の検査・変換、`STRICT` は警告による保存中止、`OUTPUT_EXISTS` は出力先の重複、`OUTPUT` はその他の書き込みエラーを示す。`OPEN` は既定のブラウザの起動失敗を示し、保存済みのファイルは残る。
+失敗時は `error.code` で分岐する。`USAGE` は引数、`INPUT` は読み込み、`EDITOR` は変換用 Chromium の起動、`PROCESSING` は図の検査・変換、`STRICT` は警告による保存中止、`OUTPUT_EXISTS` は出力先の重複、`OUTPUT` はその他の書き込みエラーを示す。`OPEN` はローカルサーバーや既定のブラウザの起動失敗を示し、保存済みのファイルは残る。
 
 ### パッチと配置
 

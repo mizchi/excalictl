@@ -3,7 +3,9 @@ import { readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { parseCommand, usage, type Command } from "./command.ts";
 import { searchIcons } from "./icons.ts";
 import { searchLibrary } from "./library.ts";
-import { openExcalidraw } from "./open.ts";
+import { openExcalidraw, openInBrowser } from "./open.ts";
+import { serveLocal } from "./local.ts";
+import { basename } from "node:path";
 import type { LibraryEntry } from "./types.ts";
 import { pathToFileURL } from "node:url";
 import type { Scene, SourceResult, Result, Operation, Box, Change, Element } from "./types.ts";
@@ -27,14 +29,15 @@ type ErrorCode =
   | "OPEN"
   | "OUTPUT";
 
+type LocalReport = { localUrl: string; opened?: "local" };
 type Summary =
   | { command: "open"; opened: "site" }
+  | ({ command: "open" } & LocalReport)
   | { command: "icons"; icons: string[]; libraryItems?: LibraryEntry[] }
   | { command: "diff"; changes: Change[] }
   | { command: "patch" | "layout" | "sync"; out: string; boxes: Box[]; ops?: Operation[] }
-  | {
+  | ((LocalReport | { opened?: "scene" }) & {
       command: Exclude<Command, "diff" | "sync" | "icons">;
-      opened?: "scene";
       out?: string;
       fidelity: Result["fidelity"];
       quality: Result["quality"];
@@ -43,7 +46,7 @@ type Summary =
         from?: string;
         to?: string;
       })[];
-    };
+    });
 export type CliReport = { schemaVersion: 1; warnings: string[]; visual?: Result["visual"] } & (
   | ({ ok: true } & Summary)
   | { ok: false; command?: string; error: { code: ErrorCode; message: string } }
@@ -84,7 +87,27 @@ async function execute(args: string[], call: Invocation): Promise<Summary | unde
   }
   const { command, paths, out, graph, editing, compare, profile, text } = parsed;
   call.command = command;
+  const localEditor = async (json?: string): Promise<LocalReport> => {
+    call.stage = "OPEN";
+    const name = basename(out ?? paths[0] ?? "diagram");
+    const session = await serveLocal({
+      name: name === "-" ? "diagram" : name,
+      json,
+      warnings: call.warnings,
+      strict: parsed.strict,
+      visual: parsed.visual,
+    });
+    try {
+      if (parsed.open) openInBrowser(session.url, out);
+    } catch (err) {
+      session.close();
+      throw err;
+    }
+    console.error("ローカルエディタ " + session.url + "  （Ctrl+C で終了）");
+    return { localUrl: session.url, ...(parsed.open && { opened: "local" as const }) };
+  };
   if (command === "open" && !paths.length) {
+    if (parsed.local) return { command, ...(await localEditor()) };
     call.stage = "OPEN";
     openExcalidraw();
     return { command, opened: "site" };
@@ -174,14 +197,15 @@ async function execute(args: string[], call: Invocation): Promise<Summary | unde
       return { command, out, boxes: result.boxes, ops: result.ops };
     }
     check(command !== "sync", usage);
-    if (parsed.open) {
+    const local = parsed.local ? await localEditor(result.json) : undefined;
+    if (parsed.open && !local) {
       call.stage = "OPEN";
       openExcalidraw(result.json, out);
     }
     return {
       command,
       out,
-      ...(parsed.open && { opened: "scene" as const }),
+      ...(local ?? (parsed.open ? { opened: "scene" as const } : {})),
       fidelity: result.fidelity === "exact" && warnings.length ? "approximate" : result.fidelity,
       quality: result.quality,
       elements: result.elements.map((e) => ({

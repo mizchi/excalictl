@@ -9,6 +9,10 @@ export function openExcalidraw(json?: string, out?: string) {
     const scene = JSON.stringify(JSON.parse(json));
     url += "#url=data:application/json;base64," + Buffer.from(scene).toString("base64");
   }
+  openInBrowser(url, out);
+}
+
+export function openInBrowser(url: string, out?: string) {
   const [command, ...args] =
     process.platform === "darwin"
       ? ["open"]

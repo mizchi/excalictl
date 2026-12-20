@@ -1,6 +1,30 @@
 import { test, expect } from "vite-plus/test";
 import { parseCommand, usage } from "../src/command.ts";
 
+test("ローカル版だけを起動して外部サイトを開かない", () => {
+  expect(usage).toContain("--local");
+  expect(parseCommand(["--local"])).toMatchObject({ command: "open", local: true, open: true });
+  expect(parseCommand(["open", "diagram.svg", "--local", "--no-open"])).toMatchObject({
+    local: true,
+    open: false,
+  });
+  expect(parseCommand(["convert", "a", "b.svg", "--local"])).toMatchObject({
+    local: true,
+    open: true,
+  });
+  expect(parseCommand(["open", "a.svg"])?.local).toBe(false);
+  expect(parseCommand(["--local", "--no-open"])?.open).toBe(false);
+  for (const args of [
+    ["open", "a.svg", "--no-open"],
+    ["--open", "--local", "--no-open"],
+    ["convert", "a", "b.d2", "--local", "--no-open"],
+    ["lint", "a", "--open", "--local"],
+    ["patch", "a", "ops", "b.svg", "--local"],
+    ["icons", "x", "--local"],
+  ])
+    expect(() => parseCommand(args)).toThrow(/--local/);
+});
+
 test("Excalidraw の起動は明示したときだけ有効にし、シーンのない出力を拒否する", () => {
   expect(usage).toContain("--open");
   expect(parseCommand(["--open"])).toMatchObject({ command: "open", paths: [], open: true });
