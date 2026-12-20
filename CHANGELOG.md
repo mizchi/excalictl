@@ -8,6 +8,7 @@ Generated from the commit history by [git-cliff](https://git-cliff.org). See [Co
 
 - Split English and Japanese READMEs into user and contributor guides
 - Explain how people and AI agents share an editable Excalidraw scene
+- Show the local editor logo and preview in both READMEs
 
 ### Release
 
