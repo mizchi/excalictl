@@ -152,6 +152,10 @@ test("PNG を埋め込み、他の画像は拒否する", async () => {
   const shape = { type: "image", id: "im", x: 1, y: 2, width: 30, height: 40, dataURL } as const;
   const { json } = await editor.convert(shapesToSvg([shape]));
   expect(sceneToShapes(JSON.parse(json)).shapes[0]).toEqual(shape);
+  const icons = Array.from({ length: 32 }, (_, i) => ({ ...shape, id: "img" + i, x: 40 * i }));
+  const result = await editor.convert(shapesToSvg(icons));
+  expect(sceneToShapes(JSON.parse(result.json)).shapes).toEqual(icons);
+  expect(() => shapesToSvg([...icons, shape])).toThrow(/PNG.*上限/);
   expect(() => shapesToSvg([{ ...shape, dataURL: "https://example.org/image.png" }])).toThrow(
     /PNG/,
   );
@@ -375,6 +379,27 @@ test("非対応の変換、破線や透明度の不正値、塗りを含む複�
     await expect(editor.convert(svg(body))).rejects.toThrow();
 });
 
+test("31 階層にまとめたラベル付き矩形をグループごと読み戻せる", async () => {
+  const ids = Array.from({ length: 31 }, (_, i) => "group" + i);
+  const shape = ids.reduce<Shape>((child, id) => ({ type: "group", id, children: [child] }), {
+    type: "rectangle",
+    id: "box",
+    x: 0,
+    y: 0,
+    width: 120,
+    height: 50,
+    label: { text: "API" },
+  });
+  const source = shapesToSvg([shape]);
+  const result = await editor.convert(source);
+  expect(result.elements).toMatchObject([
+    { id: "box", groupIds: ids },
+    { id: "box.label", containerId: "box", text: "API", groupIds: ids },
+  ]);
+  const tooDeep = source.replace("<g ", "<g><g ").replace("</svg>", "</g></svg>");
+  await expect(editor.convert(tooDeep)).rejects.toThrow(/深すぎ/);
+});
+
 test("図ごとのグループをまとめても通常 SVG に戻したときにラベルが外れない", async () => {
   const original = await editor.convert(
     shapesToSvg(
@@ -395,11 +420,23 @@ test("図ごとのグループをまとめても通常 SVG に戻したときに
       })),
     ),
   );
-  const plain = shapesToSvg(sceneToShapes(JSON.parse(original.json)).shapes);
+  expect(original.elements.map((e) => e.id)).toEqual([
+    "first.box",
+    "first.box.label",
+    "second.box",
+    "second.box.label",
+  ]);
+  const { shapes, warnings } = sceneToShapes(JSON.parse(original.json));
+  expect(warnings.join()).not.toContain("重なり順");
+  const plain = shapesToSvg(shapes);
   const saved = await editor.convert(plain);
+  expect(diffScenes(JSON.parse(original.json), JSON.parse(saved.json))).toEqual([]);
   for (const id of ["first", "second"]) {
     const box = id + ".box";
     expect(saved.elements.find((e) => e.id === box)?.groupIds).toEqual([id]);
-    expect(saved.elements.find((e) => e.id === box + ".label")?.containerId).toBe(box);
+    expect(saved.elements.find((e) => e.id === box + ".label")).toMatchObject({
+      containerId: box,
+      groupIds: [id],
+    });
   }
 });

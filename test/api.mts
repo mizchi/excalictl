@@ -1,4 +1,14 @@
 import { defineDiagram, openEditor, type Editor, type Operation } from "excalictl";
+import type { CliReport } from "excalictl/cli";
+
+export function readReport(report: CliReport) {
+  if (!report.ok) return report.error.code;
+  if (report.command === "validate") return report.quality.editable;
+  if (report.command === "sync") return report.boxes.length;
+  if (report.command === "diff") return report.changes.length;
+  // @ts-expect-error A successful operation has no error.
+  return report.error;
+}
 
 // @ts-expect-error A move requires both offsets.
 export const invalidMove: Operation = ["move", "api", 40];

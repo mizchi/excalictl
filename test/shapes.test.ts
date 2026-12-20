@@ -119,27 +119,31 @@ test("通常 SVG にラベル、グループ、座標、筆圧、色を書き出
 });
 
 test("動的な形状も型、値域、接続、重複、未知の属性を検査する", () => {
+  // @ts-expect-error 未対応の図形を JavaScript から受け取った場合の診断。
+  expect(() => shapesToSvg([{ ...rect, type: "frame" }])).toThrow(/未対応の図形/);
+  expect(() => shapesToSvg([{ ...rect, width: 0 }])).toThrow(/幅または高さ/);
+  expect(() => shapesToSvg([{ ...rect, fill: "red" }])).toThrow(/塗りの色/);
+  expect(() => shapesToSvg([{ ...rect, strokeWidth: 0 }])).toThrow(/線の色または幅/);
+  expect(() => shapesToSvg([{ ...rect, label: { text: "x", fontSize: 0 } }])).toThrow(
+    /フォントサイズ/,
+  );
+  expect(() => shapesToSvg([{ ...pen, pressures: [1] }])).toThrow(/筆圧/);
   for (const value of [
     [],
     [rect, rect],
     [{ ...rect, id: "bad id" }],
     [{ ...rect, id: "constructor" }],
-    [{ ...rect, type: "frame" }],
-    [{ ...rect, width: 0 }],
     [{ ...rect, height: 10001 }],
-    [{ ...rect, strokeWidth: 0 }],
     [{ ...rect, fill: "url(#a)" }],
     [{ ...rect, stroke: "red" }],
     [{ ...rect, x: NaN }],
     [{ ...rect, onload: "x" }],
     [{ ...rect, label: { text: "bad\nline" } }],
-    [{ ...rect, label: { text: "a", fontSize: 0 } }],
     [
       { ...rect, label: { text: "a" } },
       { ...rect, id: "a.label" },
     ],
     [{ ...path, x: Infinity }],
-    [{ ...pen, pressures: [1] }],
     [{ ...pen, pressures: [0, 0, 1.1] }],
     [{ ...pen, pressures: [], simulatePressure: false }],
     [{ type: "group", id: "g", children: [] }],
@@ -234,6 +238,55 @@ test("組み直した矩形と有向辺を SVG に戻し、再現できないス
   expect(shapesToSvg(sceneToShapes(scene).shapes)).toContain('opacity="0.5"');
   scene.elements[0].angle = 1;
   expect(() => sceneToShapes(scene)).toThrow(/回転/);
+});
+
+test("箱とラベルのグループ階層が異なるときだけ接続を外して警告する", () => {
+  const scene = diagram();
+  const [box, label] = scene.elements;
+  box.groupIds = ["inner", "outer"];
+  for (const ids of [[], ["inner", "outer"]]) {
+    label.groupIds = ids;
+    const { shapes, warnings } = sceneToShapes(scene);
+    expect(shapesToSvg(shapes)).toContain('data-node="api"');
+    expect(warnings.join()).toContain("api.label: ラベルを箱の中央に配置");
+    expect(warnings.join()).not.toContain("api.label: 箱との接続");
+    expect(warnings.join().includes("箱と同じグループ")).toBe(ids.length === 0);
+  }
+  for (const ids of [["outer"], ["other", "outer"], ["extra", "inner", "outer"]]) {
+    label.groupIds = ids;
+    const { shapes, warnings } = sceneToShapes(scene);
+    expect(shapesToSvg(shapes)).not.toContain('data-node="api"');
+    expect(warnings.join()).toContain("api.label: 箱との接続");
+  }
+});
+
+test("グループ内のひし形や独自 ID のラベルは接続の解除を警告し、文字と ID を残す", () => {
+  const scene = diagram();
+  for (const e of scene.elements) e.groupIds = ["g"];
+  const [api, , db, label] = scene.elements;
+  api.type = "diamond";
+  label.id = "custom";
+  db.boundElements!.find((e) => e.type === "text")!.id = label.id;
+  const { shapes, warnings } = sceneToShapes(scene);
+  const svg = shapesToSvg(shapes);
+  expect(svg).not.toContain("data-node=");
+  expect(svg.match(/<text /g)).toHaveLength(2);
+  expect(svg).toContain('<text id="api.label"');
+  expect(svg).toContain(">注文 API</text>");
+  expect(svg).toContain('<text id="custom"');
+  expect(svg).toContain(">DB</text>");
+  for (const id of ["api.label", "custom"]) expect(warnings.join()).toContain(id + ": 箱との接続");
+});
+
+test("グループ内のラベルが箱の直後にない場合は重なり順の変更を警告する", () => {
+  const scene = diagram();
+  for (const e of scene.elements) e.groupIds = ["g"];
+  const [a, label, ...others] = scene.elements;
+  scene.elements = [label, a, ...others];
+  const { shapes, warnings } = sceneToShapes(scene);
+  expect(shapesToSvg(shapes)).toContain('data-node="api"');
+  expect(warnings.join()).toContain("api.label: 重なり順");
+  expect(warnings.join()).not.toContain("db.label: 重なり順");
 });
 
 test("未編集の曲線だけ復元し、変更された頂点はそのまま出力する", () => {
@@ -339,6 +392,9 @@ test("手描き線と独立したテキストの位置、筆圧、グループ�
   ]);
   expect(result.warnings.join()).toContain("p: 通常 SVG");
   expect(result.warnings.join()).toContain("text: 文字の位置");
+  expect(result.warnings.join()).not.toContain("不透明度");
+  stroke.opacity = 50;
+  expect(sceneToShapes(data).warnings.join()).toContain("p: 不透明度");
   const svg = shapesToSvg(result.shapes);
   expect(svg).toContain('x="70" y="73.6" text-anchor="middle" fill="#123"');
   expect(svg).toContain('data-freedraw="pen" data-pressures="0 0.6 1"');
@@ -357,14 +413,27 @@ test("PNG の URL、位置と寸法を保持し、反転した画像を拒否す
     { ...box("pic"), type: "image", status: "saved", scale: [1, 1], fileId: "logo" },
   ];
   const { shapes } = sceneToShapes(data);
-  expect(shapes).toEqual([
-    { type: "image", id: "pic", x: 20, y: 40, width: 100, height: 60, dataURL },
-  ]);
+  const image = {
+    type: "image",
+    id: "pic",
+    x: 20,
+    y: 40,
+    width: 100,
+    height: 60,
+    dataURL,
+  } as const;
+  expect(shapes).toEqual([image]);
   expect(shapesToSvg(shapes)).toContain(
     '<image id="pic" x="20" y="40" width="100" height="60" preserveAspectRatio="none" href="' +
       dataURL +
       '"/>',
   );
+  const icons = Array.from({ length: 32 }, (_, i) => ({ ...image, id: "img" + i }));
+  expect(shapesToSvg(icons).match(/<image /g)).toHaveLength(32);
+  expect(() => shapesToSvg([...icons, image])).toThrow(/pic: PNG.*上限/);
+  expect(() => shapesToSvg([{ ...image, dataURL: "invalid" }])).toThrow(/PNG/);
+  data.elements[0].opacity = 80;
+  expect(sceneToShapes(data).warnings.join()).toContain("pic: 不透明度");
   data.elements[0].scale = [1, -1];
   expect(() => sceneToShapes(data)).toThrow(/反転/);
 });
@@ -388,6 +457,34 @@ test("矢印に戻せない接続と矢尻を警告し、接続先を作り出�
   };
   data.elements = [line];
   expect(sceneToShapes(data).warnings.join()).toContain("l: 線の矢尻");
+  data.elements[0].endArrowhead = null;
+  expect(sceneToShapes(data).warnings.join()).not.toContain("矢尻");
+});
+
+test("既定のスタイルで余分な警告を出さず、両端の接続や矢尻を変更するときだけ通知する", () => {
+  const scene = diagram();
+  const [api, , , , arrow] = scene.elements;
+  api.backgroundColor = "#abc";
+  const original = sceneToShapes(scene);
+  const warnings = original.warnings.join();
+  expect(warnings).toContain("編集履歴とキャンバス設定");
+  expect(warnings).toContain("api->db: 矢印の接続位置");
+  expect(warnings).not.toMatch(/ロック|塗り模様|破線|標準形|不透明度/);
+  expect(original.shapes[0]).not.toHaveProperty("strokeStyle");
+  expect(original.shapes[0]).not.toHaveProperty("opacity");
+  for (const [start, end] of [
+    ["dot", "arrow"],
+    [null, "bar"],
+  ]) {
+    arrow.startArrowhead = start;
+    arrow.endArrowhead = end;
+    expect(sceneToShapes(scene).warnings.join()).toContain("api->db: 矢尻");
+  }
+  arrow.startBinding = arrow.endBinding = null;
+  scene.elements = [arrow];
+  expect(sceneToShapes(scene).warnings.join()).not.toContain("接続");
+  arrow.points = [];
+  expect(() => sceneToShapes(scene)).toThrow(/points/);
 });
 
 test("形状ごとの座標とサイズの境界で生成範囲を決める", () => {
@@ -510,25 +607,37 @@ test("回転を含む表示範囲と透明度、線種、文字の基準点を�
     .split(" ")
     .map(Number);
   for (const [i, value] of [14, -24, 92, 132].entries()) expect(view[i]).toBeCloseTo(value);
+  const tilted = shapesToSvg([{ ...rect, rotation: -45 }]);
+  const side = (100 + 60) * Math.SQRT1_2 + 32;
+  const bounds = tilted
+    .match(/viewBox="([^"]+)"/)![1]
+    .split(" ")
+    .map(Number);
+  for (const [i, value] of [60 - side / 2, 42 - side / 2, side, side].entries())
+    expect(bounds[i]).toBeCloseTo(value);
+  expect(shapesToSvg([{ ...rect, rotation: 0 }])).not.toContain("rotate(");
+  expect(shapesToSvg([{ ...rect, rotation: (7 * 180) / Math.PI }])).toContain("rotate(");
+  expect(() => shapesToSvg([{ ...rect, rotation: 402 }])).toThrow(/a: 回転角/);
   expect(shapesToSvg([{ ...rect, strokeStyle: "dashed", opacity: 0 }])).toContain(
     'opacity="0" stroke-dasharray="8 4"',
   );
   const text = { type: "text", id: "caption", text: "AB", x: 40, y: 50, fontSize: 20 } as const;
+  expect(shapesToSvg([text])).toContain('<text id="caption" x="40" y="67" fill=');
   const right = shapesToSvg([{ ...text, textAlign: "right" }]);
   expect(right).toContain('text-anchor="end"');
   expect(right).toContain('viewBox="-16 34 72 52"');
   const middle = shapesToSvg([{ ...text, textAlign: "center" }]);
   expect(middle).toContain('text-anchor="middle"');
   expect(middle).toContain('viewBox="4 34 72 52"');
-  for (const bad of [
-    { ...rect, rotation: Infinity },
-    { ...rect, rotation: 30, label: { text: "Hi" } },
-    { ...rect, strokeStyle: "double" },
-    { ...rect, opacity: -1 },
-    { ...rect, opacity: 101 },
-    { ...text, textAlign: "bottom" },
-  ])
-    expect(() => shapesToSvg([bad as Shape])).toThrow();
+  for (const [bad, message] of [
+    [{ ...rect, rotation: Infinity }, /回転角/],
+    [{ ...rect, rotation: 30, label: { text: "Hi" } }, /ラベル付き/],
+    [{ ...rect, strokeStyle: "double" }, /線種/],
+    [{ ...rect, opacity: -1 }, /不透明度/],
+    [{ ...rect, opacity: 101 }, /不透明度/],
+    [{ ...text, textAlign: "bottom" }, /文字の揃え方/],
+  ] as const)
+    expect(() => shapesToSvg([bad as Shape])).toThrow(message);
 });
 
 test("回転した接続先の輪郭を基準に矢印を検査する", () => {

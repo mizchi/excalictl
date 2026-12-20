@@ -319,7 +319,8 @@ export function readSvg(source: string): ParsedSvg {
       };
       if (shape.localName === "rect") {
         warn(el, "箱と文字をまとめ、ID、フォント、文字の位置を中央ラベルに合わせます");
-        walk(shape, x, y, depth + 1, { id, label });
+        // data-node の矩形と文字は 1 つの図形で、グループの階層を増やさない。
+        walk(shape, x, y, depth, { id, label });
         return;
       }
       // 手描きの箱の定義は、塗りの四辺と重ね描きした輪郭の組に限る。

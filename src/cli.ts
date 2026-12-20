@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { parseArgs } from "node:util";
+import { parseCommand, usage, type Command } from "./command.ts";
 import { pathToFileURL } from "node:url";
-import type { Scene, SourceResult, Result, Operation } from "./types.ts";
+import type { Scene, SourceResult, Result, Operation, Box, Change, Element } from "./types.ts";
 import { check, maxBytes } from "./scene.ts";
 import {
   openEditor,
@@ -13,75 +13,77 @@ import {
   shapesToSvg,
 } from "./index.ts";
 
-const usage =
-  "lint IN | validate IN | convert IN OUT [--plain] | edit IN OUT --text ID=TEXT [--profile compact|import] | diff BASE NEXT | merge BASE LEFT RIGHT OUT | patch IN OPS.json OUT | layout IN OUT.svg | sync ORIGINAL.svg EDITED OUT.svg [--strict]";
+type ErrorCode =
+  | "USAGE"
+  | "INPUT"
+  | "EDITOR"
+  | "PROCESSING"
+  | "STRICT"
+  | "OUTPUT_EXISTS"
+  | "OUTPUT";
 
-function readInput(input: string, keepBom = false) {
-  const file = statSync(input);
-  check(file.isFile() && file.size <= maxBytes, "入力は 2 MiB 以下のファイルにしてください");
-  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: keepBom }).decode(readFileSync(input));
+type Summary =
+  | { command: "diff"; changes: Change[] }
+  | { command: "patch" | "layout" | "sync"; out: string; boxes: Box[]; ops?: Operation[] }
+  | {
+      command: Exclude<Command, "diff" | "sync">;
+      out?: string;
+      fidelity: Result["fidelity"];
+      quality: Result["quality"];
+      elements: (Pick<Element, "id" | "type" | "text"> & {
+        container?: string;
+        from?: string;
+        to?: string;
+      })[];
+    };
+export type CliReport = { schemaVersion: 1; warnings: string[] } & (
+  | ({ ok: true } & Summary)
+  | { ok: false; command?: string; error: { code: ErrorCode; message: string } }
+);
+
+interface Invocation {
+  command?: string;
+  warnings: string[];
+  stage: ErrorCode;
 }
 
-export async function main(args = process.argv.slice(2)) {
-  if (args.includes("--help")) {
-    console.log(usage);
-    return;
+async function readInput(input: string, keepBom = false) {
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: keepBom });
+  if (input === "-") {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of process.stdin) {
+      size += chunk.length;
+      check(size <= maxBytes, "標準入力は 2 MiB までです");
+      chunks.push(chunk);
+    }
+    return decoder.decode(Buffer.concat(chunks));
   }
-  const { positionals, values } = parseArgs({
-    args,
-    allowPositionals: true,
-    options: {
-      text: { type: "string" },
-      strict: { type: "boolean" },
-      profile: { type: "string" },
-      plain: { type: "boolean" },
-    },
-  });
-  const [action, ...paths] = positionals;
-  if (action === "help") {
-    console.log(usage);
-    return;
-  }
-  const command = action === "lint" ? "validate" : action;
-  const count: Record<string, number> = {
-    validate: 1,
-    convert: 2,
-    edit: 2,
-    diff: 2,
-    merge: 4,
-    patch: 3,
-    layout: 2,
-    sync: 3,
-  };
-  const editing = ["patch", "layout", "sync"].includes(command);
-  const compare = command === "diff" || command === "merge";
-  check(
-    paths.length === count[command] &&
-      !(compare && values.profile !== undefined) &&
-      (command === "edit") === (values.text !== undefined),
-    usage,
-  );
-  const out = ["convert", "edit", "merge"].includes(command) || editing ? paths.pop() : undefined;
-  const graph = command === "convert" && out?.match(/\.(mmd|d2)$/)?.[1];
-  check(
-    !values.plain || (command === "convert" && out?.endsWith(".svg")),
-    "--plain は convert IN OUT.svg のみ指定できます",
-  );
-  if (out)
-    check(
-      graph || /\.(?:svg|excalidraw)$/.test(out),
-      "出力は .svg または .excalidraw、convert の場合は .mmd / .d2 も指定できます",
+  const file = statSync(input);
+  check(file.isFile() && file.size <= maxBytes, "入力は 2 MiB 以下のファイルにしてください");
+  return decoder.decode(readFileSync(input));
+}
+
+async function execute(args: string[], call: Invocation): Promise<Summary | undefined> {
+  const parsed = parseCommand(args);
+  if (!parsed) {
+    console.log(
+      usage +
+        "\n入力のうち1つを - にすると標準入力から読みます。結果は標準出力に JSON v1、診断は標準エラーに出します。終了コードは成功時 0、失敗時 1 です。",
     );
-  const { profile, text } = values;
-  check(
-    profile === undefined || profile === "compact" || (!editing && profile === "import"),
-    usage,
-  );
-  const sources = paths.map((p, i) => readInput(p, editing && i === 0));
+    return;
+  }
+  const { command, paths, out, graph, editing, compare, profile, text } = parsed;
+  call.command = command;
+  call.stage = "INPUT";
+  const sources: string[] = [];
+  for (const [i, path] of paths.entries()) sources.push(await readInput(path, editing && i === 0));
+  call.stage = "EDITOR";
   const editor = await openEditor();
   try {
-    const warnings: string[] = [],
-      scenes: Scene[] = [];
+    call.stage = "PROCESSING";
+    const { warnings } = call;
+    const scenes: Scene[] = [];
     if (compare) {
       for (const [i, source] of sources.entries()) {
         const input = await editor.convert(source, { nativeOnly: true });
@@ -109,7 +111,7 @@ export async function main(args = process.argv.slice(2)) {
       graph && (graph === "d2" || graph === "mmd") && result && "elements" in result
         ? graphSource(result.elements, graph)
         : undefined;
-    if (values.plain && result && "elements" in result) {
+    if (parsed.plain && result && "elements" in result) {
       const { shapes, warnings: losses } = sceneToShapes(JSON.parse(result.json));
       sourceText = shapesToSvg(shapes);
       const readback = await editor.convert(sourceText);
@@ -126,56 +128,83 @@ export async function main(args = process.argv.slice(2)) {
       const ids = entries.map((w) => w.slice(0, w.indexOf(": ")));
       console.error("WARN [" + ids.join(", ") + "] " + message);
     }
-    check(!values.strict || !warnings.length, "--strict: 警告があるため中止しました");
+    if (parsed.strict && warnings.length) {
+      call.stage = "STRICT";
+      throw new Error("--strict: 警告があるため中止しました");
+    }
     if (command === "diff") {
-      console.log(JSON.stringify({ warnings, changes: diffScenes(scenes[0], scenes[1]) }, null, 2));
-      return;
+      return { command, changes: diffScenes(scenes[0], scenes[1]) };
     }
     check(result, usage);
-    const { svg } = result;
-    const { json, elements, quality } =
-      "elements" in result ? result : { json: undefined, elements: undefined, quality: undefined };
-    const { boxes, ops } = "boxes" in result ? result : { boxes: undefined, ops: undefined };
     if (out) {
-      const data = sourceText ?? (out.endsWith(".svg") ? svg : json);
+      const data =
+        sourceText ??
+        (out.endsWith(".svg") ? result.svg : "json" in result ? result.json : undefined);
       check(data, "原本を保持する編集の出力は .svg にしてください");
+      call.stage = "OUTPUT";
       writeFileSync(out, data, { flag: "wx" });
     }
-    console.log(
-      JSON.stringify(
-        {
-          out,
-          fidelity:
-            "fidelity" in result
-              ? result.fidelity === "exact" && warnings.length
-                ? "approximate"
-                : result.fidelity
-              : undefined,
-          quality,
-          warnings,
-          boxes,
-          ops,
-          elements: elements?.map((e) => ({
-            id: e.id,
-            type: e.type,
-            text: e.text,
-            container: e.containerId ?? undefined,
-            from: e.startBinding?.elementId,
-            to: e.endBinding?.elementId,
-          })),
-        },
-        null,
-        2,
-      ),
-    );
+    if ("boxes" in result) {
+      check(out && (command === "patch" || command === "layout" || command === "sync"), usage);
+      return { command, out, boxes: result.boxes, ops: result.ops };
+    }
+    check(command !== "sync", usage);
+    return {
+      command,
+      out,
+      fidelity: result.fidelity === "exact" && warnings.length ? "approximate" : result.fidelity,
+      quality: result.quality,
+      elements: result.elements.map((e) => ({
+        id: e.id,
+        type: e.type,
+        text: e.text,
+        container: e.containerId ?? undefined,
+        from: e.startBinding?.elementId,
+        to: e.endBinding?.elementId,
+      })),
+    };
   } finally {
     await editor.close();
   }
 }
 
+function message(err: unknown) {
+  return (err instanceof Error ? err.message : String(err))
+    .split("\n")[0]
+    .replace(/^page.evaluate: Error: /, "");
+}
+
+export async function main(args = process.argv.slice(2)) {
+  const call: Invocation = { warnings: [], stage: "USAGE" };
+  const print = (report: CliReport) => console.log(JSON.stringify(report, null, 2));
+  try {
+    const summary = await execute(args, call);
+    if (summary)
+      print({
+        schemaVersion: 1,
+        ok: true,
+        warnings: call.warnings,
+        ...summary,
+      });
+  } catch (err) {
+    const code =
+      call.stage === "OUTPUT" && (err as NodeJS.ErrnoException)?.code === "EEXIST"
+        ? "OUTPUT_EXISTS"
+        : call.stage;
+    print({
+      schemaVersion: 1,
+      ok: false,
+      command: call.command,
+      warnings: call.warnings,
+      error: { code, message: message(err) },
+    });
+    throw err;
+  }
+}
+
 export async function run() {
   await main().catch((err) => {
-    console.error("ERROR " + err.message.split("\n")[0].replace(/^page.evaluate: Error: /, ""));
+    console.error("ERROR " + message(err));
     process.exitCode = 1;
   });
 }

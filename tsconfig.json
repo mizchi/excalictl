@@ -9,7 +9,7 @@
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true,
     "types": ["node"],
-    "paths": { "excalictl": ["./src/index.ts"] }
+    "paths": { "excalictl": ["./src/index.ts"], "excalictl/cli": ["./src/cli.ts"] }
   },
   "include": ["src/*.ts", "test/*.ts", "test/*.mts", "examples/*.ts", "*.ts"]
 }

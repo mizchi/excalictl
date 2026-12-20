@@ -5,6 +5,7 @@ import { chromium } from "playwright";
 import { test, type TestContext } from "vite-plus/test";
 import {
   defineDiagram,
+  diffScenes,
   openEditor,
   sceneToShapes,
   shapesToSvg,
@@ -143,6 +144,36 @@ test("型付き原稿 → Excalidraw GUI → JSON・埋め込み SVG → 型付�
   const changed = JSON.parse(initial.json);
   changed.elements[0].backgroundColor = "#ff0000";
   await assert.rejects(diagram.sync(editor, JSON.stringify(changed)), /backgroundColor/);
+});
+
+test("GUI でグループ化した図を組み直し、通常 SVG に戻してもラベルと矢印の接続を保つ", async (t) => {
+  const editor = await openEditor();
+  t.onTestFinished(() => editor.close());
+  const diagram = await defineDiagram(data).convert(editor);
+  const { shapes: children } = sceneToShapes(JSON.parse(diagram.json));
+  const initial = await editor.convert(shapesToSvg([{ type: "group", id: "all", children }]));
+  const mount = await startGui(t);
+  const page = await mount(initial.svg);
+  await page.waitForFunction(() => !!gui.element("cache"));
+  const { x, y } = await page.evaluate(() => gui.center("cache"));
+  await page.mouse.click(x, y);
+  await page.keyboard.press("ControlOrMeta+Shift+g");
+  await page.waitForFunction(() => gui.element("cache")?.groupIds.length === 0, undefined, {
+    timeout: 4000,
+  });
+  await page.keyboard.press("ControlOrMeta+g");
+  await page.waitForFunction(() => gui.element("cache.label")?.groupIds.length === 1, undefined, {
+    timeout: 4000,
+  });
+  const saved = await page.evaluate(() => gui.save());
+  for (const input of [saved.json, saved.svg]) {
+    const grouped = await editor.convert(input, { nativeOnly: true });
+    const { shapes, warnings } = sceneToShapes(JSON.parse(grouped.json));
+    assert.ok(!warnings.some((warning) => warning.includes("箱との接続を外し")));
+    const again = await editor.convert(shapesToSvg(shapes));
+    verifyDiagram(again, "Redis", 0);
+    assert.deepEqual(diffScenes(JSON.parse(grouped.json), JSON.parse(again.json)), []);
+  }
 });
 
 test("Excalidraw GUI で曲線を移動し、両方の保存形式から移動後のパスを再生成する", async (t) => {

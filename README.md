@@ -2,7 +2,19 @@
 
 SVG と Excalidraw の図を検査して、要素 ID ごとに編集するローカル CLI と Node.js ライブラリ。人が調整した箱を固定し、追加した箱だけを配置できる。実験段階のため、原稿は手元に残す。
 
-## 手元で試す
+## npm から使う
+
+Node.js 24.11 以上が必要。初回は同梱の図で動作を確認できる。Chromium は excalictl が使う Playwright のバージョンに合わせてインストールする。
+
+```sh
+pnpm add -D --ignore-scripts excalictl
+pnpm dlx playwright@1.56.1 install chromium
+pnpm exec excalictl lint node_modules/excalictl/examples/loop.compact.svg --profile compact --strict
+```
+
+pnpm 12 で `esbuild` のインストールスクリプトが未承認でも、通常は OS 別のバイナリを使える。上の例ではこのインストール時だけスクリプトを省く。
+
+## リポジトリで試す
 
 Node.js 24.11 以上、pnpm 12、just を使う。初回の `just setup` で依存と Playwright の Chromium を用意し、配布用のファイルをビルドする。以降はリポジトリのルートで実行する。
 
@@ -64,6 +76,28 @@ just cli convert patterns.svg patterns.excalidraw
 通常の警告は標準エラーと出力 JSON の `warnings` に出る。`--strict` は警告が1件でもあれば保存せず終了コード 1 で止まる。変換後の図で警告が消えても、変換前の書式は戻らない。
 
 変換と lint の `fidelity` は今回の処理についての判定。`exact` は対応範囲で警告なし、`approximate` は余白の再計算や図形の近似などの警告あり、`rasterized` は今回 PNG 化した要素あり。ピクセルの一致は検査しない。未対応の入力はエラーで止める。既存の PNG を読み直した場合も画像の ID は `quality.images` に残る。
+
+### explainer などの外部ツールから呼ぶ
+
+パッケージの `bin` にある `excalictl` を子プロセスで実行する。パスは呼び出し元の作業ディレクトリを基準にし、引数は配列で渡す。ファイル入力のうち1つを `-` にすると標準入力から UTF-8 で読む（各入力は 2 MiB まで）。図は指定したファイルへ書き出す。既存ファイルは上書きしない。
+
+```sh
+excalictl validate - --profile compact --strict < examples/loop.compact.svg
+excalictl convert examples/loop.compact.svg review.excalidraw --profile compact --strict
+excalictl patch review.excalidraw - edited.excalidraw --strict <<'JSON'
+[["text", "fix", "修正する"]]
+JSON
+```
+
+ヘルプを除き、標準出力は処理ごとに JSON オブジェクト1件。標準エラーには人向けの診断を出す。TypeScript では `import type { CliReport } from "excalictl/cli"` で応答型を使える。プロセスの起動失敗や JSON の欠落、未知の `schemaVersion` は呼び出し側で失敗として扱う。
+
+| 条件         | 受け取る値                                                                                                                               |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 共通         | `schemaVersion: 1`、`ok`、`warnings: string[]`。引数解析後は `command` に呼び出したコマンド名                                            |
+| 終了コード 0 | `ok: true`。検査と変換では `quality`、`fidelity`、`elements`。原稿の編集では `boxes`、同期では `ops`、差分では `changes`。保存先は `out` |
+| 終了コード 1 | `ok: false` と `error.code`、`error.message`。警告で中止したときも `warnings` を取得できる                                               |
+
+エラーの分岐には `error.code` を使う。`USAGE` は引数、`INPUT` は読み込み、`EDITOR` はブラウザ起動、`PROCESSING` は図の検査・変換、`STRICT` は警告による保存中止、`OUTPUT_EXISTS` は出力先の重複、`OUTPUT` はその他の書き込みエラーを示す。
 
 ### 人が編集した結果を原稿へ戻す
 
@@ -138,12 +172,14 @@ try {
 ```
 
 - `Shape` は矩形、楕円、ひし形、多角形、折れ線、矢印、パス、手描き線、単一行テキスト、PNG、グループの判別共用体。座標は矩形などの左上と各頂点の絶対位置を指定する。パスの `x` と `y` は `d` に加える平行移動量。色は `#rgb`、`#rrggbb`、`transparent` を使う。
+- `shapesToSvg` ではグループを31階層まで入れ子にできる。ラベル付き矩形は箱と文字で2要素として数え、全体で500要素、PNG は32枚、出力は UTF-8 で 2 MiB まで。上限を超えると書き出し時にエラーになる。
 - 通常 SVG の単一パスは `M L H V Q T C S A Z` とその小文字に対応する。楕円弧のフラグは区切って書く。Excalidraw 上の曲線は折れ線で編集する。矢印を除く曲線の検査済み `d` を `customData.excalictl.d` に保存し、頂点列が一致すれば移動量を加えて復元する。頂点が変わったら警告し、最新の折れ線を出力する。外部ツールがこの属性を削除した場合は曲線に戻せない。
 - 軸に沿ったひし形は `diamond`、それ以外の多角形は閉じた線になる。グループは `data-group`、手描き線は `data-freedraw` と `data-pressures` が残っていれば再編集できる。通常 SVG の手描き線は一定幅で表示する。
 - 塗りと矢印のない複合パスは `M`・`m` ごとに分割し、元の ID でグループ化する。各線には `元のID.1` から連番を付ける。通常 SVG に戻してもグループとして残る。寸法付きの無名アイコンを `--profile import` で読むと、寸法や余白を優先し PNG 化する場合がある。
 - ラベルのない矩形、楕円、ひし形の単独の `rotate(角度 [中心X 中心Y])` を扱える。`Shape.rotation` は図形の中心を軸にした度数。線や図形の `opacity` は SVG では 0〜1、`Shape` では 0〜100。`strokeStyle` は `solid`・`dashed`・`dotted`。2 値の `stroke-dasharray` は破線または点線に近似し、間隔の変化を警告する。
 - 単一行の文字は `textAlign` に `left`・`center`・`right` を指定できる。`x` は揃える位置の座標で、中央揃えなら文字列の中心になる。
-- 通常 SVG への書き出しでは両端の接続と標準の矩形ラベル（`箱のID.label`）を復元する。片端だけの接続、手描きの揺れ、角丸や模様などが失われる場合は警告する。複数行の文字、塗りのある複合パス、グループの回転はこの経路では未対応。線は近似後に各256点、手描き線を含む全体で5000点まで。
+- 通常 SVG への書き出しでは両端の接続と標準の矩形ラベル（`箱のID.label`）を復元する。グループ内のラベルは箱と同じ階層で箱の直後に置く。既存の階層や重なり順が変わる場合は警告する。ラベルが別のグループに属している場合は、そのグループを保ち、箱との接続を外すことを警告する。
+- 片端だけの接続、手描きの揺れ、角丸や模様などが失われる場合も警告する。複数行の文字、塗りのある複合パス、グループの回転はこの経路では未対応。線は近似後に各256点、手描き線を含む全体で5000点まで。
 
 ### TypeScript で原稿を書いて Excalidraw で編集する
 
@@ -220,7 +256,7 @@ just mutate
 - `just check` は [Vite+ の `vp check`](https://viteplus.dev/guide/check) で書式、lint、型を検査する。型検査だけなら `just typecheck`（`pnpm run typecheck`）を使う。どちらも Vite+ 同梱の tsrs で、実装と [公開 API の型テスト](test/api.mts) を検査する。
 - `just test` は `vp test run` で単体テストと Chromium・CLI の結合テストを実行する。
 - `just build` は `vp pack` で実装と型宣言を `dist/` に生成する。配布用のアーカイブは `pnpm pack` で作る。チェックアウトから開発中の CLI を試すときは `just cli` を使う。
-- `just mutate` は [mizchi/mutator](https://github.com/mizchi/mutator) と Vite+ を使い、[対象の設定](mutator.config.ts) にある型付き原稿、パス解析、図形変換、配置、シーン検査、差分とマージ、Mermaid / D2 への書き出しを検査する。変異の型検査にも tsrs を使う。各変異は [単体テスト](vitest.mutation.ts) に直接読み込ませる。別プロセスの CLI と Chromium 内の SDK・SVG 処理はこのスコアに含まない。
+- `just mutate` は [mizchi/mutator](https://github.com/mizchi/mutator) と Vite+ を使い、[対象の設定](mutator.config.ts) にある CLI の引数検査、型付き原稿、パス解析、図形変換、ラベルと矢印の接続、配置、シーン検査、差分とマージ、Mermaid / D2 への書き出しを検査する。変異の型検査にも tsrs を使う。各変異は [単体テスト](vitest.mutation.ts) に直接読み込ませる。別プロセスでの CLI 実行や Chromium 内でのみ動く SDK・SVG 処理はこのスコアに含まない。
 
 ```sh
 just mutate --include src/layout.ts
@@ -233,6 +269,10 @@ just mutate --since main
 
 [CI](.github/workflows/ci.yml) は PR、`main` への push、手動実行で動く。Vite+ の検査・Chromium を使うテスト・ビルド後の CLI による簡略原稿の検査と並行して、Mutator を実行する。
 
-[GUI テスト](test/diagram.integration.test.ts) は Chromium で Excalidraw を開き、ラベルの改名と箱のドラッグを行う。曲線の移動後にパスと筆圧を復元するテストもある。JSON とシーン入り SVG の読み込み・保存の全 4 通りで、接続、文字、位置、原稿への同期と再変換を確認する。
+[GUI テスト](test/diagram.integration.test.ts) は Chromium で Excalidraw を開き、ラベルの改名と箱のドラッグを行う。グループを組み直した後の接続と重なり順、曲線の移動後のパスと筆圧も確認する。JSON とシーン入り SVG の読み込み・保存の全 4 通りで、接続、文字、位置、原稿への同期と再変換を確認する。
 
-PR ではベースコミットとの差分と、変更したテストが対象にするコードを調べる。`main` への push と手動実行では設定済みの 7 モジュールをすべて調べる。未検出の変異は警告として扱う。実行結果の `mutation-report` から HTML と JSON を 14 日間ダウンロードできる。
+PR ではベースコミットとの差分と、変更したテストが対象にするコードを調べる。`main` への push と手動実行では設定済みのモジュールをすべて調べる。未検出の変異は警告として扱う。実行結果の `mutation-report` から HTML と JSON を 14 日間ダウンロードできる。
+
+### npm への公開
+
+`package.json` の version と一致する `v<version>` タグを push すると、[release.yml](.github/workflows/release.yml) が型検査とテストを実行し、ビルドしたパッケージを npm に公開する。通常版は `latest`、プレリリース版は `next` を更新する。npm の Trusted Publisher には `mizchi/excalictl` の `release.yml` を登録し、公開ジョブだけが OIDC を使う。
