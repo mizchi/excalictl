@@ -2,7 +2,9 @@
 
 **English** · [日本語](README.ja.md)
 
-**A CLI for AI agents to turn SVG source into editable Excalidraw diagrams and sync a person's edits back to the source.**
+**excalictl is a CLI that uses the Excalidraw scene as a shared intermediate format so people and AI agents can take turns editing the same diagram.**
+
+An agent can turn SVG source into a scene and save it as an `.excalidraw` file or embed it in an SVG. You can then move boxes and edit labels in Excalidraw. The agent can review your changes with `diff`, sync them back to the source with `sync`, and continue editing.
 
 [Installation](#installation) · [Quick start](#quick-start) · [Agent skill](#agent-skill) · [CLI guide](docs/cli.md) · [Examples](docs/examples.md) · [Node.js API](docs/api.md) · [Contributing](CONTRIBUTING.md)
 

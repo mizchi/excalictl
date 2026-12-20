@@ -2,7 +2,9 @@
 
 [English](README.md) · **日本語**
 
-**AI エージェントが SVG 原稿から Excalidraw で編集できる図を作り、人が加えた変更を原稿に戻すための CLI。**
+**excalictl は、Excalidraw のシーンデータを、人間と AI が同じ図を相互に編集するための中間フォーマットとして扱う CLI です。**
+
+AI が SVG 原稿から図を作り、シーンを `.excalidraw` ファイルまたはシーン入り SVG として保存します。人間が Excalidraw で箱を動かしたりラベルを書き換えたりしたら、AI は `diff` で変更を確認し、`sync` で原稿に反映して編集を続けられます。
 
 [インストール](#インストール) · [クイックスタート](#クイックスタート) · [スキル](#エージェント用スキル) · [CLI ガイド](docs/cli.ja.md) · [作図例](docs/examples.ja.md) · [Node.js API](docs/api.ja.md) · [開発に参加する](CONTRIBUTING.ja.md)
 
