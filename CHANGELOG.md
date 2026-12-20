@@ -2,7 +2,7 @@
 
 Generated from the commit history by [git-cliff](https://git-cliff.org). See [Contributing](CONTRIBUTING.md#publishing-to-npm) to prepare a release.
 
-## 0.1.3 (2026-12-20)
+## 0.1.4 (2026-12-20)
 
 ### Documentation
 
@@ -13,6 +13,7 @@ Generated from the commit history by [git-cliff](https://git-cliff.org). See [Co
 ### Release
 
 - Publish GitHub release notes from the changelog after npm succeeds
+- Generate release notes after checking the source tree
 
 ## 0.1.2 (2026-12-20)
 
