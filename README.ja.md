@@ -38,7 +38,7 @@ excalictl --help
 
 ## クイックスタート
 
-同梱の [レビューの流れを描いた原稿](examples/loop.compact.svg) をスライド用の SVG に変換し、ローカルエディタで開く。
+[コードレビューの流れ](examples/loop.svg)を例に、同梱の[簡略原稿](examples/loop.compact.svg)をスライド用の SVG に変換し、ローカルエディタで開く。
 
 ```sh
 excalictl convert node_modules/excalictl/examples/loop.compact.svg loop.svg --profile compact --visual --strict &&

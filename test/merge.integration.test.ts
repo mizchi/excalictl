@@ -35,7 +35,7 @@ test("生成時の乱数や時刻を無視し、ラベルと位置の変更を�
   assert.equal(get(result, "fix.label").x, get(renamed, "fix.label").x + 50);
   assert.equal(get(result, "fix.label").text, "修正する");
   assert.deepEqual(diffScenes(base, renamed), [
-    { id: "fix.label", field: "text", before: "直す", after: "修正する" },
+    { id: "fix.label", field: "text", before: "Fix issues", after: "修正する" },
   ]);
   assert.deepEqual((await editor.convert(JSON.stringify(result))).warnings, []);
 });
@@ -43,7 +43,7 @@ test("生成時の乱数や時刻を無視し、ラベルと位置の変更を�
 test("追加・削除、編集との衝突、背景変更を区別する", async () => {
   const human = structuredClone(base);
   human.appState.viewBackgroundColor = "#fff000";
-  const id = human.elements.find((e) => e.text === "通る")!.id;
+  const id = human.elements.find((e) => e.text === "Pass")!.id;
   human.elements = human.elements.filter((e) => e.id !== id);
   const result = mergeScenes(base, human, renamed);
   assert.equal(

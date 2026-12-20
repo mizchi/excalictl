@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="470" height="452" viewBox="0 0 470 452" font-family="Helvetica, sans-serif" font-size="20" text-anchor="middle" fill="#1e1e1e">
-  <title>テストとレビューで変更を確かめる</title>
+  <title>Code review workflow</title>
   <defs>
     <g id="loop-box" transform="translate(-84 -34)">
       <path d="M1 1L169 0L168 56L0 57Z"/>
@@ -12,11 +12,11 @@
     </marker>
   </defs>
   <rect width="100%" height="100%" fill="white"/>
-  <g data-node="start" transform="translate(100 50)"><use href="#loop-box" fill="#f1f3f5"/><text>変更を書く</text></g>
-  <g data-node="test" transform="translate(100 166)"><use href="#loop-box" fill="#a5d8ff"/><text>テストを回す</text></g>
-  <g data-node="review" transform="translate(100 298)"><use href="#loop-box" fill="#a5d8ff"/><text>レビュー</text></g>
-  <g data-node="merge" transform="translate(100 414)"><use href="#loop-box" fill="#b2f2bb"/><text>マージ</text></g>
-  <g data-node="fix" transform="translate(370 232)"><use href="#loop-box" fill="#ffec99"/><text>直す</text></g>
+  <g data-node="start" transform="translate(100 50)"><use href="#loop-box" fill="#f1f3f5"/><text>Write code</text></g>
+  <g data-node="test" transform="translate(100 166)"><use href="#loop-box" fill="#a5d8ff"/><text>Run tests</text></g>
+  <g data-node="review" transform="translate(100 298)"><use href="#loop-box" fill="#a5d8ff"/><text>Review code</text></g>
+  <g data-node="merge" transform="translate(100 414)"><use href="#loop-box" fill="#b2f2bb"/><text>Merge</text></g>
+  <g data-node="fix" transform="translate(370 232)"><use href="#loop-box" fill="#ffec99"/><text>Fix issues</text></g>
   <g id="loop-arrows" fill="none" stroke="#1e1e1e" stroke-width="1.8" stroke-linecap="round" marker-end="url(#loop-tip)">
     <path data-edge="start->test" d="M100 78q1 22 0 48"/>
     <path data-edge="test->review" d="M100 194q2 32 0 64"/>
@@ -27,10 +27,10 @@
   </g>
   <use href="#loop-arrows" x=".45" y=".4"/>
   <g font-size="18">
-    <text x="136" y="231">通る</text>
-    <text x="246" y="154">落ちる</text>
-    <text x="246" y="308">指摘</text>
-    <text x="136" y="355">承認</text>
-    <text x="300" y="88">もう一度</text>
+    <text x="136" y="231">Pass</text>
+    <text x="246" y="154">Fail</text>
+    <text x="254" y="308">Feedback</text>
+    <text x="154" y="355">Approved</text>
+    <text x="300" y="88">Retest</text>
   </g>
 </svg>

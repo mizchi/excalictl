@@ -1,18 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg">
-<text id="start" x="100" y="44">変更を書く</text>
-<text id="test" fill="#a5d8ff" x="100" y="160">テストを回す</text>
-<text id="review" fill="#a5d8ff" x="100" y="292">レビュー</text>
-<text id="merge" fill="#b2f2bb" x="100" y="408">マージ</text>
-<text id="fix" fill="#ffec99" x="370" y="226">直す</text>
+<text id="start" x="100" y="44">Write code</text>
+<text id="test" fill="#a5d8ff" x="100" y="160">Run tests</text>
+<text id="review" fill="#a5d8ff" x="100" y="292">Review code</text>
+<text id="merge" fill="#b2f2bb" x="100" y="408">Merge</text>
+<text id="fix" fill="#ffec99" x="370" y="226">Fix issues</text>
 <path data-edge="start->test"/>
 <path data-edge="test->review"/>
 <path data-edge="test->fix"/>
 <path data-edge="review->fix"/>
 <path data-edge="review->merge"/>
 <path data-edge="fix->test" data-via="370,102 150,102"/>
-<text x="136" y="226">通る</text>
-<text x="246" y="158">落ちる</text>
-<text x="246" y="302">指摘</text>
-<text x="136" y="350">承認</text>
-<text x="300" y="82">もう一度</text>
+<text x="136" y="226">Pass</text>
+<text x="246" y="158">Fail</text>
+<text x="254" y="302">Feedback</text>
+<text x="154" y="350">Approved</text>
+<text x="300" y="82">Retest</text>
 </svg>

@@ -38,7 +38,7 @@ Use the same shell for the following examples. After updating `excalictl`, repea
 
 ## Quick start
 
-Convert the bundled [code review workflow](examples/loop.compact.svg) into an SVG for a slide, then open it in the local editor.
+Turn the [compact source](examples/loop.compact.svg) for this [code review workflow](examples/loop.svg) into a slide-ready SVG, then open it in the local editor.
 
 ```sh
 excalictl convert node_modules/excalictl/examples/loop.compact.svg loop.svg --profile compact --visual --strict &&
