@@ -6,7 +6,8 @@ test("npm パッケージに excalictl スキルと Codex の表示設定が入�
     cwd: new URL("../", import.meta.url),
     encoding: "utf8",
   });
-  const [pkg]: { files: { path: string }[] }[] = JSON.parse(manifest);
+  // npm 11 は配列、npm 12 はパッケージ名をキーにしたオブジェクトを返す。
+  const [pkg] = Object.values<{ files: { path: string }[] }>(JSON.parse(manifest));
   const files = pkg.files.map((file) => file.path);
   expect(files).toContain("skills/excalictl/SKILL.md");
   expect(files).toContain("skills/excalictl/agents/openai.yaml");

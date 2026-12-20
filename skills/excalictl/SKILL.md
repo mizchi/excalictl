@@ -28,11 +28,11 @@ description: excalictl で SVG と Excalidraw の図を作成・検査・相互�
 新規作成は `lint` で原稿を検査してから `convert` に渡す。以下は注文 API と DB の間に Redis を追加する例。`insert` が元の矢印を 2 本に分割する。移動は `["move", "db", 40, 0]`、改名は `["text", "db", "PostgreSQL"]` を操作列に入れる。
 
 ```sh
-excalictl lint order.compact.svg --profile compact --visual --strict
-printf '%s\n' '[["insert","api->db","cache","Redis"]]' |
-  excalictl patch order.compact.svg - cached.compact.svg --profile compact --strict
-excalictl convert cached.compact.svg review.svg --profile compact --visual --strict
-excalictl lint review.svg --visual --strict
+excalictl lint order.compact.svg --profile compact --visual --strict &&
+  printf '%s\n' '[["insert","api->db","cache","Redis"]]' |
+    excalictl patch order.compact.svg - cached.compact.svg --profile compact --strict &&
+  excalictl convert cached.compact.svg review.svg --profile compact --visual --strict &&
+  excalictl lint review.svg --visual --strict
 ```
 
 - 各コマンドの終了コードと標準出力の JSON の `ok` を確認し、失敗したら後続の処理を止める。`warnings`、`error.code`、`visual.findings` から対象と理由を伝える。`--strict` は警告があれば出力を作らない。
@@ -50,9 +50,9 @@ excalictl lint review.svg --visual --strict
 「.excalidraw 保存」でダウンロードしたファイルを指定する。`diff` は編集前後のシーンを比較し、`sync` は変換元の原稿に矩形の移動と文字の変更を反映する。
 
 ```sh
-excalictl diff review.svg review.edited.excalidraw
-excalictl sync cached.compact.svg review.edited.excalidraw updated.compact.svg --profile compact --strict
-excalictl lint updated.compact.svg --profile compact --visual --strict
+excalictl diff review.svg review.edited.excalidraw &&
+  excalictl sync cached.compact.svg review.edited.excalidraw updated.compact.svg --profile compact --strict &&
+  excalictl lint updated.compact.svg --profile compact --visual --strict
 ```
 
 色変更や図形の削除など原稿に戻せない編集があれば、編集済みシーンを保持して反映できなかった変更を報告する。

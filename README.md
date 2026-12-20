@@ -104,9 +104,9 @@ excalictl open review.excalidraw --local
 「編集」で DB のラベルを PostgreSQL に変更し、「.excalidraw 保存」を押す。`review.edited.excalidraw` を作業ディレクトリに置き、サーバーを Ctrl+C で止める。AI は `diff` で変更を確認し、`sync` で反映する。`sync` の第 1 引数には、人に渡した図の変換元 `cached.compact.svg` を使う。
 
 ```sh
-excalictl diff review.excalidraw review.edited.excalidraw
-excalictl sync cached.compact.svg review.edited.excalidraw updated.compact.svg --profile compact --strict
-excalictl convert updated.compact.svg updated.svg --profile compact --visual --strict
+excalictl diff review.excalidraw review.edited.excalidraw &&
+  excalictl sync cached.compact.svg review.edited.excalidraw updated.compact.svg --profile compact --strict &&
+  excalictl convert updated.compact.svg updated.svg --profile compact --visual --strict
 ```
 
 改名だけなら `sync` の `ops` は `[["text", "db", "PostgreSQL"]]` になる。次の編集には `updated.compact.svg` を、スライドには `updated.svg` を使う。
@@ -240,8 +240,13 @@ excalictl validate - --profile compact --strict < node_modules/excalictl/example
 
 ```sh
 excalictl lint diagram.svg --profile import --visual
-excalictl convert diagram.svg diagram.excalidraw --profile import --visual
-excalictl open diagram.excalidraw --local
+```
+
+`warnings` の内容を確認してから実行する。
+
+```sh
+excalictl convert diagram.svg diagram.excalidraw --profile import --visual &&
+  excalictl open diagram.excalidraw --local
 ```
 
 通常 SVG の `patch` は DOM で構造を確認し、変更した属性値と文字列を原文に書き戻す。UTF-8 の BOM、改行、コメント、引用符や、一部の CSS、グラデーション、ローカル参照も保持する。空の操作列 `[]` ではバイト列が一致する。
@@ -285,8 +290,8 @@ excalictl convert node_modules/excalictl/examples/patterns/decision.svg decision
 ```sh
 excalictl lint icons.source.svg --visual
 # 曲線の近似とロゴの PNG 化を許容できる場合に保存する
-excalictl convert icons.source.svg icons.svg --visual
-excalictl lint icons.svg --visual --strict
+excalictl convert icons.source.svg icons.svg --visual &&
+  excalictl lint icons.svg --visual --strict
 ```
 
 - `id` は原稿内で一意にする。`x` と `y` は正方形の左上、`data-size` は一辺の長さ（既定 48、8〜512 px）。縦横比を保って中央に置く。1 原稿 32 個まで。外部 URL は指定できない。
@@ -315,8 +320,8 @@ excalictl icons database --library symbols.excalidrawlib
 ```
 
 ```sh
-excalictl convert replication.source.svg db.svg --library symbols.excalidrawlib --visual --strict
-excalictl lint db.svg --strict --visual
+excalictl convert replication.source.svg db.svg --library symbols.excalidrawlib --visual --strict &&
+  excalictl lint db.svg --strict --visual
 ```
 
 [リポジトリで試す](#リポジトリで試す)場合は `just icons` で[作例](examples/icons.ts)を実行すると、`test-results/icons/` にこの例で使える `lucide.excalidrawlib` と `replication.source.svg` が生成される。
