@@ -9,9 +9,10 @@ const cli = resolve(import.meta.dirname, "../src/cli.mjs");
 const source =
   '<svg xmlns="http://www.w3.org/2000/svg"><rect id="box" width="100" height="40" fill="#abc"/></svg>';
 
-function run(args: string[], input = "") {
+function run(args: string[], input = "", env = process.env) {
   const { status, stdout, stderr } = spawnSync(process.execPath, [cli, ...args], {
     input,
+    env,
     encoding: "utf8",
   });
   const report = JSON.parse(stdout);
@@ -20,6 +21,50 @@ function run(args: string[], input = "") {
   expect(Array.isArray(report.warnings)).toBe(true);
   return { report, stderr };
 }
+
+test.skipIf(process.platform === "win32")(
+  "既定ブラウザには検証済みのシーンを渡し、標準出力や診断には URL を含めない",
+  (t) => {
+    const dir = mkdtempSync(resolve(tmpdir(), "excalictl-open-"));
+    t.onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const log = resolve(dir, "url");
+    const out = resolve(dir, "図 1.excalidraw");
+    const env = { ...process.env, PATH: dir + ":" + process.env.PATH, URL_LOG: log };
+    writeFileSync(
+      resolve(dir, process.platform === "darwin" ? "open" : "xdg-open"),
+      '#!/bin/sh\nprintf "%s\\n" "$@" >> "$URL_LOG"\necho "$1" >&2\nexit "${OPEN_STATUS:-0}"\n',
+      { mode: 0o700 },
+    );
+    const urls = () => readFileSync(log, "utf8").trim().split("\n");
+    expect(run(["--open"], "", env).report).toMatchObject({ ok: true, opened: "site" });
+    expect(urls()).toEqual(["https://excalidraw.com/"]);
+    const input =
+      '<svg xmlns="http://www.w3.org/2000/svg"><text id="db" x="100" y="70">注文</text></svg>';
+    const args = ["convert", "-", out, "--open", "--strict", "--profile", "compact"];
+    const { report, stderr } = run(args, input, env);
+    expect(report).toMatchObject({ ok: true, opened: "scene", out });
+    const prefix = "https://excalidraw.com/#url=data:application/json;base64,";
+    expect(urls()).toHaveLength(2);
+    expect(urls()[1].startsWith(prefix)).toBe(true);
+    const scene = JSON.parse(Buffer.from(urls()[1].slice(prefix.length), "base64").toString());
+    expect(scene).toEqual(JSON.parse(readFileSync(out, "utf8")));
+    expect(scene.elements[1].text).toBe("注文");
+    expect(JSON.stringify(report) + stderr).not.toContain("#url=");
+    expect(run(args, input, env).report.error.code).toBe("OUTPUT_EXISTS");
+    expect(run(["open", "-", "--strict"], input, env).report.error.code).toBe("STRICT");
+    expect(urls()).toHaveLength(2);
+    const edited = resolve(dir, "edited.svg");
+    const failure = run(["edit", out, edited, "--text", "db=在庫", "--open"], "", {
+      ...env,
+      OPEN_STATUS: "1",
+    });
+    expect(failure.report.error.code).toBe("OPEN");
+    expect(failure.report.error.message).toContain(edited);
+    expect(failure.stderr).not.toContain("#url=");
+    expect(existsSync(edited)).toBe(true);
+    expect(urls()).toHaveLength(3);
+  },
+);
 
 test("図の原稿なしで利用可能なアイコン名を検索する", () => {
   expect(run(["icons", "DATABASE"]).report.icons).toContain("lucide:database");

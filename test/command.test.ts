@@ -1,6 +1,35 @@
 import { test, expect } from "vite-plus/test";
 import { parseCommand, usage } from "../src/command.ts";
 
+test("Excalidraw の起動は明示したときだけ有効にし、シーンのない出力を拒否する", () => {
+  expect(usage).toContain("--open");
+  expect(parseCommand(["--open"])).toMatchObject({ command: "open", paths: [], open: true });
+  expect(parseCommand(["open", "a.svg"])).toMatchObject({ paths: ["a.svg"], open: true });
+  expect(parseCommand(["open", "-", "--profile", "compact", "--visual"])?.visual).toBe(true);
+  expect(() => parseCommand(["open", "a.svg", "b.svg"])).toThrow();
+  expect(parseCommand(["convert", "a", "b.svg"])?.open).toBe(false);
+  for (const args of [
+    ["convert", "a", "b.svg", "--visual", "--strict"],
+    ["edit", "a", "b.excalidraw", "--text", "x=y"],
+    ["merge", "a", "b", "c", "d.excalidraw"],
+    ["lint", "-"],
+    ["validate", "-"],
+  ])
+    expect(parseCommand([...args, "--open"])?.open).toBe(true);
+  for (const args of [
+    ["convert", "a", "b.svg", "--plain"],
+    ["convert", "a", "b.d2"],
+    ["diff", "a", "b"],
+    ["layout", "a", "b.svg"],
+    ["patch", "a", "ops", "b.svg"],
+    ["sync", "a", "b", "c.svg"],
+    ["icons", "abc"],
+    ["--strict"],
+    ["--library", "set.excalidrawlib"],
+  ])
+    expect(() => parseCommand([...args, "--open"])).toThrow(/--open/);
+});
+
 test("ライブラリの全件表示・検索と SVG の参照にローカルファイルを一つ指定できる", () => {
   const flags = ["--library", "set.excalidrawlib"];
   expect(usage).toMatch(/--library .*lib:ID/);

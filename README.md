@@ -22,7 +22,7 @@ excalictl --help
 
 以降の例はこのシェルで実行する。別プロセスから呼ぶ場合は `./node_modules/.bin/excalictl` を指定できる。`--ignore-scripts` は今回のインストールでスクリプトの実行を省く。`esbuild` は OS 別のバイナリを使う。
 
-> npm の `0.1.0` は `--visual`、名前付きアイコン、`--library` に未対応。試すには[開発と検証](#開発と検証)の手順で `just setup` を実行し、リポジトリのルートで以下の `excalictl` を `just cli` に置き換える。
+> npm の `0.1.0` は `--open`、`--visual`、名前付きアイコン、`--library` に未対応。試すには[開発と検証](#開発と検証)の手順で `just setup` を実行し、リポジトリのルートで以下の `excalictl` を `just cli` に置き換える。
 
 ## AI への指示例
 
@@ -80,6 +80,7 @@ excalictl sync cached.compact.svg edited.excalidraw updated.compact.svg --profil
 | 操作                               | 振る舞い                                                                                                         |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `icons QUERY`                      | 同梱のセットから名前を部分一致で検索し、`icons` に候補を返す。Chromium は起動しない                              |
+| `open [IN]`                        | 既定のブラウザで Excalidraw を開く。入力を指定すると検証後の図を渡す                                             |
 | `icons [QUERY] --library FILE`     | ローカルの .excalidrawlib で ID と表示名を検索する。検索語の省略で全件を返す                                     |
 | `lint IN` または `validate IN`     | 変換と SDK での読み戻しを行い、文字・両端の接続・画像・警告と ID を JSON で返す                                  |
 | `convert IN OUT`                   | シーン入り SVG か Excalidraw JSON を作る。単純な有向グラフは .mmd / .d2 への書き出しも可能。配置や書式は失われる |
@@ -91,13 +92,27 @@ excalictl sync cached.compact.svg edited.excalidraw updated.compact.svg --profil
 | `diff BASE NEXT`                   | シーンを要素 ID ごとに比較。時刻、乱数、文字数に伴う中央揃えの変化を除外する                                     |
 | `merge BASE LEFT RIGHT OUT`        | 3 つのシーンを属性単位でマージ。競合する変更があれば終了コード 1 で中止する                                      |
 
+### ブラウザで編集する
+
+```sh
+excalictl --open
+excalictl open review.excalidraw
+excalictl convert examples/loop.compact.svg review.svg --profile compact --strict --open
+```
+
+`--open` 単独で [Excalidraw](https://excalidraw.com/) を開く。`open IN` はファイルを作らずに図を開く。`convert`、`edit`、`merge` に `--open` を付けると保存後に開く。`lint` と `validate` でも検査後に開ける。`--strict` で警告が出たときや保存に失敗したときは開かない。編集後はブラウザで別途保存する。
+
+図を開くときは [Excalidraw の読み込み処理](https://github.com/excalidraw/excalidraw/blob/master/excalidraw-app/App.tsx) に合わせて URL の `#url=` 以降に JSON を含める。CLI は共有用サーバーに図をアップロードしない。サイト上のスクリプトは図を読み取れる。URL はブラウザ履歴やプロセスの引数に残る可能性があるため、機密図には使わない。
+
+成功時の `opened` はサイトのみなら `site`、図付きなら `scene`。OS の起動コマンドが成功したことを示す。図が大きくて URL が長すぎる場合やブラウザ側で読み込めない場合は、保存した .excalidraw またはシーン入り SVG をサイトにドラッグする。
+
 ### 描画の崩れを検査する
 
 ```sh
 excalictl lint review.excalidraw --visual --strict
 ```
 
-`--visual` は `lint`、`validate`、`convert`、`edit` で使える。Chromium で Excalidraw が生成した SVG を描画し、[vlmkit](https://github.com/mizchi/vlmkit) で文字の位置と背景色を検査する。変換時に指定すると保存前に検査できる。通常 SVG への書き出し（`--plain`）や Mermaid / D2 出力には使えない。
+`--visual` は `open IN`、`lint`、`validate`、`convert`、`edit` で使える。Chromium で Excalidraw が生成した SVG を描画し、[vlmkit](https://github.com/mizchi/vlmkit) で文字の位置と背景色を検査する。変換時に指定すると保存前に検査できる。通常 SVG への書き出し（`--plain`）や Mermaid / D2 出力には使えない。
 
 | 結果              | AI が確認すること                                                                                   |
 | ----------------- | --------------------------------------------------------------------------------------------------- |
@@ -129,7 +144,7 @@ excalictl validate - --profile compact --strict < node_modules/excalictl/example
 2. 成功時も `warnings` を確認する。警告で止めるには `--strict` を付ける。変換後の図を再検査しても、変換時に失われた書式は戻らない。
 3. `lint` と `convert` では `quality` で文字・接続の保持数と画像の ID を確認する。`fidelity` は今回の処理の判定で、`exact` は対応範囲で警告なし、`approximate` は近似や余白の再計算などの警告あり、`rasterized` は PNG 化した要素あり。ピクセルの一致は検査しない。
 
-失敗時は `error.code` で分岐する。`USAGE` は引数、`INPUT` は読み込み、`EDITOR` はブラウザ起動、`PROCESSING` は図の検査・変換、`STRICT` は警告による保存中止、`OUTPUT_EXISTS` は出力先の重複、`OUTPUT` はその他の書き込みエラーを示す。
+失敗時は `error.code` で分岐する。`USAGE` は引数、`INPUT` は読み込み、`EDITOR` は変換用 Chromium の起動、`PROCESSING` は図の検査・変換、`STRICT` は警告による保存中止、`OUTPUT_EXISTS` は出力先の重複、`OUTPUT` はその他の書き込みエラーを示す。`OPEN` は既定のブラウザの起動失敗を示し、保存済みのファイルは残る。
 
 ### パッチと配置
 

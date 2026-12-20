@@ -3,6 +3,7 @@ import { readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { parseCommand, usage, type Command } from "./command.ts";
 import { searchIcons } from "./icons.ts";
 import { searchLibrary } from "./library.ts";
+import { openExcalidraw } from "./open.ts";
 import type { LibraryEntry } from "./types.ts";
 import { pathToFileURL } from "node:url";
 import type { Scene, SourceResult, Result, Operation, Box, Change, Element } from "./types.ts";
@@ -23,14 +24,17 @@ type ErrorCode =
   | "PROCESSING"
   | "STRICT"
   | "OUTPUT_EXISTS"
+  | "OPEN"
   | "OUTPUT";
 
 type Summary =
+  | { command: "open"; opened: "site" }
   | { command: "icons"; icons: string[]; libraryItems?: LibraryEntry[] }
   | { command: "diff"; changes: Change[] }
   | { command: "patch" | "layout" | "sync"; out: string; boxes: Box[]; ops?: Operation[] }
   | {
       command: Exclude<Command, "diff" | "sync" | "icons">;
+      opened?: "scene";
       out?: string;
       fidelity: Result["fidelity"];
       quality: Result["quality"];
@@ -80,6 +84,11 @@ async function execute(args: string[], call: Invocation): Promise<Summary | unde
   }
   const { command, paths, out, graph, editing, compare, profile, text } = parsed;
   call.command = command;
+  if (command === "open" && !paths.length) {
+    call.stage = "OPEN";
+    openExcalidraw();
+    return { command, opened: "site" };
+  }
   call.stage = "INPUT";
   const library = parsed.library ? await readInput(parsed.library) : undefined;
   if (command === "icons") {
@@ -165,9 +174,14 @@ async function execute(args: string[], call: Invocation): Promise<Summary | unde
       return { command, out, boxes: result.boxes, ops: result.ops };
     }
     check(command !== "sync", usage);
+    if (parsed.open) {
+      call.stage = "OPEN";
+      openExcalidraw(result.json, out);
+    }
     return {
       command,
       out,
+      ...(parsed.open && { opened: "scene" as const }),
       fidelity: result.fidelity === "exact" && warnings.length ? "approximate" : result.fidelity,
       quality: result.quality,
       elements: result.elements.map((e) => ({
