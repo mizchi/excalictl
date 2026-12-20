@@ -12,7 +12,8 @@
   },
   "files": [
     "dist",
-    "examples"
+    "examples",
+    "skills"
   ],
   "type": "module",
   "exports": {
