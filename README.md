@@ -2,7 +2,19 @@
 
 SVG と Excalidraw の図を検査して、要素 ID ごとに編集するローカル CLI と Node.js ライブラリ。人が調整した箱を固定し、追加した箱だけを配置できる。実験段階のため、原稿は手元に残す。
 
-## 手元で試す
+## npm から使う
+
+Node.js 24.11 以上が必要。初回は同梱の図で動作を確認できる。Chromium は excalictl が使う Playwright のバージョンに合わせてインストールする。
+
+```sh
+pnpm add -D --ignore-scripts excalictl
+pnpm dlx playwright@1.56.1 install chromium
+pnpm exec excalictl lint node_modules/excalictl/examples/loop.compact.svg --profile compact --strict
+```
+
+pnpm 12 で `esbuild` のインストールスクリプトが未承認でも、通常は OS 別のバイナリを使える。上の例ではこのインストール時だけスクリプトを省く。
+
+## リポジトリで試す
 
 Node.js 24.11 以上、pnpm 12、just を使う。初回の `just setup` で依存と Playwright の Chromium を用意し、配布用のファイルをビルドする。以降はリポジトリのルートで実行する。
 
@@ -260,3 +272,7 @@ just mutate --since main
 [GUI テスト](test/diagram.integration.test.ts) は Chromium で Excalidraw を開き、ラベルの改名と箱のドラッグを行う。グループを組み直した後の接続と重なり順、曲線の移動後のパスと筆圧も確認する。JSON とシーン入り SVG の読み込み・保存の全 4 通りで、接続、文字、位置、原稿への同期と再変換を確認する。
 
 PR ではベースコミットとの差分と、変更したテストが対象にするコードを調べる。`main` への push と手動実行では設定済みのモジュールをすべて調べる。未検出の変異は警告として扱う。実行結果の `mutation-report` から HTML と JSON を 14 日間ダウンロードできる。
+
+### npm への公開
+
+`package.json` の version と一致する `v<version>` タグを push すると、[release.yml](.github/workflows/release.yml) が型検査とテストを実行し、ビルドしたパッケージを npm に公開する。通常版は `latest`、プレリリース版は `next` を更新する。npm の Trusted Publisher には `mizchi/excalictl` の `release.yml` を登録し、公開ジョブだけが OIDC を使う。

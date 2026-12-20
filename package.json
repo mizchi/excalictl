@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "description": "Validate, patch and lay out SVG diagrams and Excalidraw scenes",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mizchi/excalictl.git"
+  },
   "bin": {
     "excalictl": "./dist/cli.js"
   },
@@ -20,6 +24,9 @@
       "types": "./dist/cli.d.ts",
       "import": "./dist/cli.js"
     }
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "test": "vp test run",
