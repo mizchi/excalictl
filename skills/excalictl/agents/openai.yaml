@@ -1,0 +1,4 @@
+interface:
+  display_name: "excalictl"
+  short_description: "SVG を Excalidraw で編集できる図に変換し、接続や文字の崩れを検査する"
+  default_prompt: "$excalictl を使って、この SVG を Excalidraw で編集できる図に変換し、変換で失われる情報があれば教えてください。"

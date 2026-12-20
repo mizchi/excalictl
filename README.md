@@ -2,27 +2,62 @@
 
 **AI エージェントに SVG と Excalidraw の図を作成・検査・編集させるための CLI。**
 
-たとえば注文 API と DB の間に Redis を追加するとき、AI は矢印の ID と挿入する箱を指定する。`excalictl` が箱を配置し、矢印をつなぎ直す。人が Excalidraw で調整した位置やラベルも SVG 原稿に戻せる。
+AI が短い SVG 原稿を書き、`excalictl` が箱や矢印を Excalidraw で編集できる図に変換する。人がブラウザで直したラベルや箱の位置は、元の原稿に反映できる。処理はローカルで完結し、AI の API キーは不要。
 
-AI は短い SVG 原稿や JSON の操作列を書く。`excalictl` はローカルで処理し、編集できる要素や変換で失われる情報を JSON で返す。CLI 自体に AI の API キーは不要。
+[使い方](#使い方) · [スキル](#エージェント用スキル) · [AI への指示例](#ai-への指示例) · [CLI](#cli) · [入力と保持範囲](#入力と保持範囲) · [図のパターン](#図のパターン) · [Node.js API](#nodejs-api) · [開発と検証](#開発と検証)
 
-[AI への指示例](#ai-への指示例) · [CLI](#cli) · [入力と保持範囲](#入力と保持範囲) · [図のパターン](#図のパターン) · [Node.js API](#nodejs-api) · [開発と検証](#開発と検証)
+## 使い方
 
-## インストール
+### インストール
 
-Node.js 24.11 以上と pnpm を使う。プロジェクトのルートで [npm パッケージ](https://www.npmjs.com/package/excalictl) と、図の検査・変換に使う Chromium をインストールする。
+Node.js 24.11 以上と pnpm を使う。`package.json` のあるディレクトリで、[npm パッケージ](https://www.npmjs.com/package/excalictl) と、図の検査・変換に使う Chromium をインストールする。
 
 ```sh
-pnpm add -D --ignore-scripts excalictl
+pnpm add -D --ignore-scripts excalictl@latest
 pw=$(node -p 'require("./node_modules/excalictl/package.json").dependencies.playwright')
 pnpm dlx "playwright@$pw" install chromium
 export PATH="$PWD/node_modules/.bin:$PATH"
 excalictl --help
 ```
 
-以降の例はこのシェルで実行する。別プロセスから呼ぶ場合は `./node_modules/.bin/excalictl` を指定できる。`--ignore-scripts` は今回のインストールでスクリプトの実行を省く。`esbuild` は OS 別のバイナリを使う。
+以降の例は同じシェルで実行する。別のシェルでは `excalictl` の代わりに `pnpm exec excalictl` を使える。`--local`、`--open`、`--visual`、名前付きアイコン、`--library` は 0.1.1 以降で使える。更新時は対応する Chromium も上の手順でインストールする。
 
-> `--local`、`--open`、`--visual`、名前付きアイコン、`--library` は `0.1.1` から使える。更新時は上記の手順でパッケージに対応する Chromium もインストールする。
+### 同梱の図を開いて編集する
+
+まずは [レビューの流れを描いた原稿](examples/loop.compact.svg) を、スライドにも貼れる `loop.svg` に変換する。出力には Excalidraw の編集データも入る。
+
+```sh
+excalictl convert node_modules/excalictl/examples/loop.compact.svg loop.svg --profile compact --visual --strict &&
+  excalictl open loop.svg --local
+```
+
+1. `convert` が返す JSON を確認する。この例では `quality.editable` が `21`、`warnings` が `[]` になる。`--visual` は文字の重なりや見切れを検査する。`--strict` を付けると、情報の欠落や描画の問題で警告が出たときに保存を中止する。
+2. ブラウザで「編集」を押し、箱を動かすか、ラベルをダブルクリックして書き換える。「プレビュー」で図全体を確認する。
+3. 「.excalidraw 保存」で `loop.edited.excalidraw` をダウンロードする。**自動保存はない**ので、保存を確認してからターミナルで Ctrl+C を押す。
+
+ダウンロードしたファイルを作業ディレクトリに置き、編集後の SVG を作る。Markdown には `![レビューの流れ](loop.edited.svg)` と書いて埋め込める。ブラウザの「SVG 保存」で直接同じ名前の SVG を保存した場合は、この変換を省ける。
+
+```sh
+excalictl convert loop.edited.excalidraw loop.edited.svg --visual --strict
+```
+
+CLI は既存のファイルを上書きしない。繰り返し試すときは出力名を変える。自分の図を使う場合は[入力形式の選び方](#入力と保持範囲)、白紙から描く場合は[ローカル編集](#ローカルでプレビュー編集する)を参照。
+
+## エージェント用スキル
+
+`excalictl@0.1.2` から [excalictl スキル](skills/excalictl/SKILL.md) を同梱している。入力形式の選び方、変換時の警告の読み方、人の編集を原稿に戻す手順を AI に伝える。CLI を直接使う場合は設定不要。
+
+pnpm が `excalictl` の `skills` を承認待ちと表示した場合は、`pnpm approve` で内容を確認し、使いたいスキルだけを選ぶ。Codex 用のリンクが `.agents/skills/excalictl` に作られる。
+
+プロジェクトにスキルをコピーする場合は [skills CLI](https://github.com/vercel-labs/skills) を使う。Claude Code では `codex` を `claude-code` に替える。
+
+```sh
+pnpm dlx skills@1.11.0 add ./node_modules/excalictl/skills/excalictl --project --agent codex --copy --no-lockfile
+```
+
+コピーを更新するにはパッケージの更新後に同じコマンドを実行する。導入後、Codex の新しいセッションで次のように依頼できる。
+
+> $excalictl を使って、注文 API から DB への流れを描いてください。編集できる SVG と原稿を残し、ラベルの重なりと矢印の接続を確認してください。
 
 ## AI への指示例
 
@@ -62,20 +97,25 @@ printf '%s\n' '[["insert", "api->db", "cache", "Redis"]]' |
 
 ### 3. 人の編集を原稿に戻す
 
-人が `review.excalidraw` を Excalidraw で開き、DB を PostgreSQL に改名して `edited.excalidraw` として保存する。AI は `diff` で変更を確認する。`sync` の第 1 引数は、人に渡した図の変換元 `cached.compact.svg`。
-
 ```sh
-excalictl diff review.excalidraw edited.excalidraw
-excalictl sync cached.compact.svg edited.excalidraw updated.compact.svg --profile compact --strict
+excalictl open review.excalidraw --local
 ```
 
-改名だけなら `sync` の `ops` は `[["text", "db", "PostgreSQL"]]` になる。次の編集には `updated.compact.svg` を使う。
+「編集」で DB のラベルを PostgreSQL に変更し、「.excalidraw 保存」を押す。`review.edited.excalidraw` を作業ディレクトリに置き、サーバーを Ctrl+C で止める。AI は `diff` で変更を確認し、`sync` で反映する。`sync` の第 1 引数には、人に渡した図の変換元 `cached.compact.svg` を使う。
 
-`sync` は矩形の移動と文字の変更に対応する。移動に伴って矢印の経路を再計算する場合は警告する。色の変更や図形の削除など原稿で再現できない編集があれば保存を中止する。その場合は `edited.excalidraw` を残すか、`excalictl convert edited.excalidraw edited.svg` でシーンごと保存する。
+```sh
+excalictl diff review.excalidraw review.edited.excalidraw &&
+  excalictl sync cached.compact.svg review.edited.excalidraw updated.compact.svg --profile compact --strict &&
+  excalictl convert updated.compact.svg updated.svg --profile compact --visual --strict
+```
+
+改名だけなら `sync` の `ops` は `[["text", "db", "PostgreSQL"]]` になる。次の編集には `updated.compact.svg` を、スライドには `updated.svg` を使う。
+
+`sync` は矩形の移動と文字の変更に対応する。移動に伴って矢印の経路を再計算する場合は警告する。色の変更や図形の削除など原稿で再現できない編集があれば保存を中止する。その場合は `review.edited.excalidraw` を残すか、`excalictl convert review.edited.excalidraw review.edited.svg` でシーンごと保存する。
 
 ## CLI
 
-既存の出力ファイルは上書きしない。実験段階のため、原稿と人が編集したファイルはそれぞれ手元に残しておく。
+`IN` は入力、`OUT` は新しい出力先。`convert` は拡張子が `.svg` ならシーン入り SVG、`.excalidraw` なら Excalidraw の JSON を作る。原稿と人が編集したファイルはそれぞれ手元に残しておく。
 
 | 操作                               | 振る舞い                                                                                                         |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -96,13 +136,13 @@ excalictl sync cached.compact.svg edited.excalidraw updated.compact.svg --profil
 
 ```sh
 # 同梱の図を開く
-excalictl open examples/loop.compact.svg --profile compact --local
+excalictl open node_modules/excalictl/examples/loop.compact.svg --profile compact --local
 
 # 空のキャンバスから描く
 excalictl --local
 
 # 変換結果をファイルに保存してから開く
-excalictl convert input.svg review.excalidraw --local --visual
+excalictl convert input.svg input.excalidraw --local --visual
 ```
 
 図を指定するとプレビューで開く。「編集」に切り替えて図形を動かしたり、ラベルをダブルクリックして書き換えたりできる。「プレビュー」に戻すと図全体が画面に収まる。保存はブラウザのダウンロード機能を使う。原稿や変換結果は上書きしない。
@@ -120,7 +160,7 @@ explainer などからは `excalictl open review.svg --local --no-open` を使�
 ```sh
 excalictl --open
 excalictl open review.excalidraw
-excalictl convert examples/loop.compact.svg review.svg --profile compact --strict --open
+excalictl convert node_modules/excalictl/examples/loop.compact.svg review.svg --profile compact --strict --open
 ```
 
 `--open` 単独で [Excalidraw](https://excalidraw.com/) を開く。`open IN` はファイルを作らずに図を開く。`convert`、`edit`、`merge` に `--open` を付けると保存後に開く。`lint` と `validate` でも検査後に開ける。`--strict` で警告が出たときや保存に失敗したときは開かない。編集後はブラウザで別途保存する。
@@ -196,6 +236,19 @@ excalictl validate - --profile compact --strict < node_modules/excalictl/example
 | Mermaid、D2、Vega などが出力した SVG  | `lint --profile import` で検査する。パスの近似、グループの展開、接続解除、PNG 化の警告を確認してから同じ指定で変換する。 |
 | `.excalidraw`、シーン入り SVG         | Excalidraw の編集データを読み込む。編集すると SDK が図全体を再生成する。`diff` と `merge` はこの 2 形式を比較する。      |
 
+たとえば別のツールから書き出した `diagram.svg` を使う場合、まず `lint` の `warnings` と `quality` を見る。変換による変更を許容できる場合だけ、同じプロファイルで保存する。
+
+```sh
+excalictl lint diagram.svg --profile import --visual
+```
+
+`warnings` の内容を確認してから実行する。
+
+```sh
+excalictl convert diagram.svg diagram.excalidraw --profile import --visual &&
+  excalictl open diagram.excalidraw --local
+```
+
 通常 SVG の `patch` は DOM で構造を確認し、変更した属性値と文字列を原文に書き戻す。UTF-8 の BOM、改行、コメント、引用符や、一部の CSS、グラデーション、ローカル参照も保持する。空の操作列 `[]` ではバイト列が一致する。
 
 Excalidraw への変換は、単色の基本図形、文字、線、パス、平行移動、一部の図形の回転に対応する。未対応の要素、スクリプト、イベント、外部参照は拒否する。この検査は図の編集用で、任意のページへの埋め込み用サニタイザーには使えない。
@@ -225,7 +278,7 @@ excalictl convert node_modules/excalictl/examples/patterns/decision.svg decision
 
 ### アイコンを名前で配置する
 
-`excalictl icons database` で候補を検索する。通常の SVG 原稿と `--profile compact` では、空の `use` に `data-icon` を指定できる。名前は excalictl が変換時にローカルで解決する。スライドに貼るのは変換後の SVG。
+`excalictl icons database` で候補を検索する。通常の SVG 原稿と `--profile compact` では、空の `use` に `data-icon` を指定できる。次の例を `icons.source.svg` として保存する。名前は変換時にローカルで解決する。スライドに貼るのは変換後の SVG。
 
 ```xml
 <svg xmlns="http://www.w3.org/2000/svg">
@@ -237,8 +290,8 @@ excalictl convert node_modules/excalictl/examples/patterns/decision.svg decision
 ```sh
 excalictl lint icons.source.svg --visual
 # 曲線の近似とロゴの PNG 化を許容できる場合に保存する
-excalictl convert icons.source.svg icons.svg --visual
-excalictl lint icons.svg --visual --strict
+excalictl convert icons.source.svg icons.svg --visual &&
+  excalictl lint icons.svg --visual --strict
 ```
 
 - `id` は原稿内で一意にする。`x` と `y` は正方形の左上、`data-size` は一辺の長さ（既定 48、8〜512 px）。縦横比を保って中央に置く。1 原稿 32 個まで。外部 URL は指定できない。
@@ -250,18 +303,14 @@ TypeScript では `searchIcons("database")` と `{ type: "icon", id: "db", name:
 
 ### .excalidrawlib の素材を参照する
 
-ローカルの v2 ファイルを 1 つ、`--library` で指定する。[作例](examples/icons.ts)を `just icons` で実行すると、Lucide 16 種のライブラリと、その中のデータベースを 2 回使った図を生成する。
+ローカルの v2 ファイルを 1 つ、`--library` で指定する。`symbols.excalidrawlib` は手持ちのファイル名に置き換える。素材名を省略すると一覧を取得できる。
 
 ```sh
-just icons
-lib=test-results/icons/lucide.excalidrawlib
-excalictl icons --library "$lib"
-excalictl icons database --library "$lib"
-excalictl convert test-results/icons/replication.source.svg db.svg --library "$lib" --visual
-excalictl lint db.svg --strict --visual
+excalictl icons --library symbols.excalidrawlib
+excalictl icons database --library symbols.excalidrawlib
 ```
 
-`icons` の結果に含まれる `libraryItems[].ref` を通常 SVG または compact 原稿の `data-icon` に貼る。次の 2 つは同じ素材を ID と表示名で指定した例。ID の完全一致を優先し、同名の候補が複数あれば ID 指定を求めて停止する。
+`libraryItems[].ref` を通常 SVG または compact 原稿の `data-icon` に貼る。次は ID が `database`、表示名が `lucide:database` の素材を 2 回使う例。手持ちの素材に合わせて書き換え、`replication.source.svg` として保存する。ID の完全一致を優先し、同名の候補が複数あれば ID 指定を求めて停止する。
 
 ```xml
 <svg xmlns="http://www.w3.org/2000/svg">
@@ -269,6 +318,13 @@ excalictl lint db.svg --strict --visual
   <use id="reader" data-icon="lib:lucide:database" x="160" y="0" data-size="72"/>
 </svg>
 ```
+
+```sh
+excalictl convert replication.source.svg db.svg --library symbols.excalidrawlib --visual --strict &&
+  excalictl lint db.svg --strict --visual
+```
+
+[リポジトリで試す](#リポジトリで試す)場合は `just icons` で[作例](examples/icons.ts)を実行すると、`test-results/icons/` にこの例で使える `lucide.excalidrawlib` と `replication.source.svg` が生成される。
 
 素材内の図形、文字、矢印の接続、グループを配置ごとに複製する。たとえば `writer` 内の `box` の ID は `writer.box` になる。出力した SVG と .excalidraw はライブラリなしで再編集できる。素材の更新を反映するには、元の参照付き原稿から再変換する。出力を編集してもライブラリには書き戻さない。
 
@@ -284,6 +340,8 @@ TypeScript では `searchLibrary(library, "database")` で候補を調べ、`edi
 | --------------------------- | ------------------------------------------------------------------------------------------ |
 | 見出しの下に全幅で 1 図     | 処理時間の内訳、変更前後の比較、シーケンス図、分岐図、ガントチャート、折れ線グラフ、判定表 |
 | 本文の横に 1 図             | 横棒グラフ、優先度マトリクス、レイヤー図、100 個の点で示す割合、循環図、縦型の分岐図       |
+
+以下の作例は[リポジトリのセットアップ](#リポジトリで試す)後に実行する。
 
 ```sh
 just slides
