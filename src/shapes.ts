@@ -162,7 +162,7 @@ export function shapesToSvg(shapes: readonly Shape[]): string {
       checkIcon(name, size, stroke);
       include(x, y);
       include(x + size, y + size);
-      return `<use ${key} data-icon="${name}" x="${x}" y="${y}" data-size="${size}"${stroke ? ' stroke="' + stroke + '"' : ""}/>`;
+      return `<use ${key} data-icon="${escapeXml(name)}" x="${x}" y="${y}" data-size="${size}"${stroke ? ' stroke="' + stroke + '"' : ""}/>`;
     }
     let rotation = "";
     if ("width" in s) {

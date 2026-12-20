@@ -334,4 +334,4 @@ export function checkItems(items: unknown, native = false) {
   }
 }
 
-export { color as isColor, keys as checkKeys };
+export { color as isColor, keys as checkKeys, point as isPoint };

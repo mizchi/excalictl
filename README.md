@@ -22,7 +22,7 @@ excalictl --help
 
 以降の例はこのシェルで実行する。別プロセスから呼ぶ場合は `./node_modules/.bin/excalictl` を指定できる。`--ignore-scripts` は今回のインストールでスクリプトの実行を省く。`esbuild` は OS 別のバイナリを使う。
 
-> npm の `0.1.0` は `--visual` と名前付きアイコンに未対応。試すには[開発と検証](#開発と検証)の手順で `just setup` を実行し、リポジトリのルートで以下の `excalictl` を `just cli` に置き換える。
+> npm の `0.1.0` は `--visual`、名前付きアイコン、`--library` に未対応。試すには[開発と検証](#開発と検証)の手順で `just setup` を実行し、リポジトリのルートで以下の `excalictl` を `just cli` に置き換える。
 
 ## AI への指示例
 
@@ -80,6 +80,7 @@ excalictl sync cached.compact.svg edited.excalidraw updated.compact.svg --profil
 | 操作                               | 振る舞い                                                                                                         |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `icons QUERY`                      | 同梱のセットから名前を部分一致で検索し、`icons` に候補を返す。Chromium は起動しない                              |
+| `icons [QUERY] --library FILE`     | ローカルの .excalidrawlib で ID と表示名を検索する。検索語の省略で全件を返す                                     |
 | `lint IN` または `validate IN`     | 変換と SDK での読み戻しを行い、文字・両端の接続・画像・警告と ID を JSON で返す                                  |
 | `convert IN OUT`                   | シーン入り SVG か Excalidraw JSON を作る。単純な有向グラフは .mmd / .d2 への書き出しも可能。配置や書式は失われる |
 | `convert IN OUT.svg --plain`       | 埋め込みシーンのない SVG に戻し、再び変換できることを確かめてから保存する                                        |
@@ -207,7 +208,35 @@ excalictl lint icons.svg --visual --strict
 - [SVG Logos](https://github.com/gilbarbara/logos) は色を保って PNG として埋め込む。位置や大きさを変更できる。内部のパスの編集はできない。空の画像になるロゴは拒否する。ロゴは各製品の商標に注意して使う。
 - どちらも名前の参照は原稿に残り、出力は自己完結する。変換時に警告するので `--strict` は保存前に止まる。名前で差し替える場合は原稿を残しておく。
 
-TypeScript では `searchIcons("database")` と `{ type: "icon", id: "db", name: "lucide:database", x: 20, y: 20, size: 64 }` を使える。[作例](examples/icons.ts)を `just icons` で実行すると、`test-results/icons/` に構成図と Lucide 16 種を生成する。`lucide.excalidrawlib` は Excalidraw のライブラリに読み込める。任意のライブラリを excalictl に登録する機能はない。
+TypeScript では `searchIcons("database")` と `{ type: "icon", id: "db", name: "lucide:database", x: 20, y: 20, size: 64 }` を使える。
+
+### .excalidrawlib の素材を参照する
+
+ローカルの v2 ファイルを 1 つ、`--library` で指定する。[作例](examples/icons.ts)を `just icons` で実行すると、Lucide 16 種のライブラリと、その中のデータベースを 2 回使った図を生成する。
+
+```sh
+just icons
+lib=test-results/icons/lucide.excalidrawlib
+excalictl icons --library "$lib"
+excalictl icons database --library "$lib"
+excalictl convert test-results/icons/replication.source.svg db.svg --library "$lib" --visual
+excalictl lint db.svg --strict --visual
+```
+
+`icons` の結果に含まれる `libraryItems[].ref` を通常 SVG または compact 原稿の `data-icon` に貼る。次の 2 つは同じ素材を ID と表示名で指定した例。ID の完全一致を優先し、同名の候補が複数あれば ID 指定を求めて停止する。
+
+```xml
+<svg xmlns="http://www.w3.org/2000/svg">
+  <use id="writer" data-icon="lib:database" x="0" y="0" data-size="72"/>
+  <use id="reader" data-icon="lib:lucide:database" x="160" y="0" data-size="72"/>
+</svg>
+```
+
+素材内の図形、文字、矢印の接続、グループを配置ごとに複製する。たとえば `writer` 内の `box` の ID は `writer.box` になる。出力した SVG と .excalidraw はライブラリなしで再編集できる。素材の更新を反映するには、元の参照付き原稿から再変換する。出力を編集してもライブラリには書き戻さない。
+
+ライブラリは 2 MiB まで。SVG からファイルや URL を開くことはない。配置する素材は変換時に検証し、画像、外部リンク、壊れた接続など対応範囲外の要素があれば停止する。作図途中の点など保存できない情報があれば警告する。`--strict` では警告があると出力しない。
+
+TypeScript では `searchLibrary(library, "database")` で候補を調べ、`editor.convert(source, { library })` に同じファイルの **JSON 文字列** を渡す。`shapesToSvg` の `icon` には検索結果の `ref` を `name` として指定できる。
 
 ### スライドに埋め込む
 
@@ -402,7 +431,7 @@ just mutate
 - `just test` は `vp test run` で単体テストと Chromium・CLI の結合テストを実行する。
 - `just visual` はビルド後に `examples/` の SVG を全件変換し、描画に指摘があれば失敗する。変換前後の比較ページを `test-results/visual/index.html` に作り、vlmkit の `check integrity` と `check a11y contrast` でページも検査する。幅 1280px と 375px の PNG は同じディレクトリに保存する。CI では `visual-examples` から取得できる。
 - `just build` は `vp pack` で実装と型宣言を `dist/` に生成する。配布用のアーカイブは `pnpm pack` で作る。チェックアウトから開発中の CLI を試すときは `just cli` を使う。
-- `just mutate` は [mizchi/mutator](https://github.com/mizchi/mutator) と Vite+ を使い、[対象の設定](mutator.config.ts) にある CLI の引数検査、型付き原稿、パス解析、図形変換、ラベルと矢印の接続、配置、シーン検査、差分とマージ、Mermaid / D2 への書き出しを検査する。変異の型検査にも tsrs を使う。各変異は [単体テスト](vitest.mutation.ts) に直接読み込ませる。別プロセスでの CLI 実行や Chromium 内でのみ動く SDK・SVG 処理はこのスコアに含まない。
+- `just mutate` は [mizchi/mutator](https://github.com/mizchi/mutator) と Vite+ を使い、[対象の設定](mutator.config.ts) にある CLI の引数検査、ライブラリの読み込み、型付き原稿、パス解析、図形変換、ラベルと矢印の接続、配置、シーン検査、差分とマージ、Mermaid / D2 への書き出しを検査する。変異の型検査にも tsrs を使う。各変異は [単体テスト](vitest.mutation.ts) に直接読み込ませる。別プロセスでの CLI 実行や Chromium 内でのみ動く SDK・SVG 処理はこのスコアに含まない。
 
 ```sh
 just mutate --include src/layout.ts

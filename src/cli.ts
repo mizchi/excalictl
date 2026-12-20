@@ -2,6 +2,8 @@
 import { readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { parseCommand, usage, type Command } from "./command.ts";
 import { searchIcons } from "./icons.ts";
+import { searchLibrary } from "./library.ts";
+import type { LibraryEntry } from "./types.ts";
 import { pathToFileURL } from "node:url";
 import type { Scene, SourceResult, Result, Operation, Box, Change, Element } from "./types.ts";
 import { check, maxBytes } from "./scene.ts";
@@ -24,7 +26,7 @@ type ErrorCode =
   | "OUTPUT";
 
 type Summary =
-  | { command: "icons"; icons: string[] }
+  | { command: "icons"; icons: string[]; libraryItems?: LibraryEntry[] }
   | { command: "diff"; changes: Change[] }
   | { command: "patch" | "layout" | "sync"; out: string; boxes: Box[]; ops?: Operation[] }
   | {
@@ -78,8 +80,13 @@ async function execute(args: string[], call: Invocation): Promise<Summary | unde
   }
   const { command, paths, out, graph, editing, compare, profile, text } = parsed;
   call.command = command;
-  if (command === "icons") return { command, icons: searchIcons(paths[0]) };
   call.stage = "INPUT";
+  const library = parsed.library ? await readInput(parsed.library) : undefined;
+  if (command === "icons") {
+    if (library === undefined) return { command, icons: searchIcons(paths[0]) };
+    const libraryItems = searchLibrary(library, paths[0]);
+    return { command, icons: libraryItems.map((e) => e.ref), libraryItems };
+  }
   const sources: string[] = [];
   for (const [i, path] of paths.entries()) sources.push(await readInput(path, editing && i === 0));
   call.stage = "EDITOR";
@@ -102,14 +109,16 @@ async function execute(args: string[], call: Invocation): Promise<Summary | unde
         : sources[0];
       if (editing) {
         check(profile !== "import", usage);
-        if (command === "sync") result = await editor.sync(source, sources[1], { profile });
+        if (command === "sync")
+          result = await editor.sync(source, sources[1], { profile, library });
         else
           result = await editor.patch(source, command === "layout" ? [] : JSON.parse(sources[1]), {
             layout: command === "layout",
             profile,
+            library,
           });
       } else {
-        result = await editor.convert(source, { profile, text, visual: parsed.visual });
+        result = await editor.convert(source, { profile, text, visual: parsed.visual, library });
         call.visual = result.visual;
       }
       warnings.push(...result.warnings);

@@ -1,4 +1,4 @@
-import type { SceneSdk, Scene, Rename, Item, Element } from "./types.ts";
+import type { SceneSdk, Scene, Rename, Item, Element, Drawing } from "./types.ts";
 import { createElements, requireValue as check } from "./drawing.ts";
 import { normalizeBindings } from "./bindings.ts";
 import { rename } from "./patch-scene.ts";
@@ -16,12 +16,14 @@ declare const sdk: SceneSdk;
 export async function render({
   scene,
   items,
+  instances,
   files,
   change,
   visual,
 }: {
   scene?: Scene;
   items?: Item[];
+  instances?: Drawing["instances"];
   files: Scene["files"];
   change?: Rename;
   visual?: boolean;
@@ -40,6 +42,13 @@ export async function render({
   const { elements, adjustments } = scene
     ? { elements: scene.elements, adjustments: [] }
     : normalizeBindings(createElements(items!, sdk));
+  // 素材は既に接続済みのシーン。SDK にラベルや接続を再生成させず原稿順に挿入する。
+  for (const instance of instances ?? []) {
+    const next = items![instance.index];
+    const at = next ? elements.findIndex((e) => e.id === next.id) : elements.length;
+    check(at >= 0, "ライブラリの挿入位置がありません");
+    elements.splice(at, 0, ...instance.elements);
+  }
   const padding = elements.length === 1 && elements[0].type === "image" ? 0 : 16;
   const output = () =>
     sdk.exportToSvg({

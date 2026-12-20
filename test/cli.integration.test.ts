@@ -1,6 +1,7 @@
 import { test, expect } from "vite-plus/test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { box } from "./diagram.ts";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -24,6 +25,51 @@ test("図の原稿なしで利用可能なアイコン名を検索する", () =>
   expect(run(["icons", "DATABASE"]).report.icons).toContain("lucide:database");
   expect(run(["icons", "logos:redis"]).report.icons).toContain("logos:redis");
   expect(run(["icons", "no-such-name"]).report.icons).toEqual([]);
+});
+
+test("一覧の参照名で配置し、素材の情報が失われるときは strict で保存を止める", (t) => {
+  const dir = mkdtempSync(resolve(tmpdir(), "excalictl-library-"));
+  t.onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const out = resolve(dir, "diagram.svg");
+  const library = resolve(dir, "set.excalidrawlib");
+  const flags = ["--library", library];
+  const line = {
+    ...box("line"),
+    type: "line",
+    points: [
+      [0, 0],
+      [100, 60],
+    ],
+    lastCommittedPoint: [100, 60],
+  };
+  writeFileSync(
+    library,
+    JSON.stringify({
+      type: "excalidrawlib",
+      version: 2,
+      libraryItems: [
+        { id: "abc", name: "DB", elements: [box("r")] },
+        { id: "l", name: "線", elements: [line] },
+      ],
+    }),
+  );
+  expect(run(["icons", ...flags]).report.icons).toEqual(["lib:abc", "lib:l"]);
+  const { report } = run(["icons", "db", ...flags]);
+  expect(report.libraryItems).toEqual([{ id: "abc", name: "DB", ref: "lib:abc" }]);
+  const input = (ref: string) =>
+    `<svg xmlns="http://www.w3.org/2000/svg"><use id="pic" x="0" y="0" data-icon="${ref}"/></svg>`;
+  const args = ["convert", "-", out, "--strict", "--visual", ...flags];
+  const blocked = run(args, input("lib:線")).report;
+  expect(blocked.error.code).toBe("STRICT");
+  expect(blocked.warnings.join()).toContain("lastCommittedPoint");
+  expect(existsSync(out)).toBe(false);
+  const saved = run(args, input(report.icons[0])).report;
+  expect(saved).toMatchObject({
+    ok: true,
+    elements: [{ id: "pic.r", type: "rectangle" }],
+    visual: { findings: [] },
+  });
+  expect(run(["lint", out, "--strict"]).report.quality).toEqual(saved.quality);
 });
 
 test("標準入力を検査し、ファイルを作らずに編集可能な要素と ID を返す", () => {

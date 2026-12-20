@@ -80,8 +80,17 @@ export interface Item extends StrokeData {
 }
 export type IconShape = { type: "icon"; id: string; x: number; y: number; size?: number } & (
   | { name: `lucide:${string}`; stroke?: string }
-  | { name: `logos:${string}`; stroke?: never }
+  | { name: `logos:${string}` | `lib:${string}`; stroke?: never }
 );
+export interface LibraryEntry {
+  id: string;
+  name?: string;
+  ref: `lib:${string}`;
+}
+export interface LibraryAsset {
+  elements: Element[];
+  warnings: string[];
+}
 export interface IconPlacement {
   id: string;
   name: string;
@@ -101,6 +110,7 @@ export interface IconAsset {
 }
 export interface Drawing {
   icons?: IconPlacement[];
+  instances?: { index: number; elements: Element[] }[];
   rasterized?: boolean;
   items: Item[];
   files: Record<string, PngFile>;
@@ -109,6 +119,7 @@ export interface Drawing {
 export type ParsedSvg = Drawing | { payload: string; preview: string };
 
 export interface Element extends Box, StrokeData {
+  roundness?: { type: number; value?: number } | null;
   strokeWidth?: number;
   backgroundColor?: string;
   opacity?: number;
@@ -181,16 +192,18 @@ export interface Change {
   after: unknown;
 }
 export interface ConvertOptions {
+  /** Contents of a local .excalidrawlib file (UTF-8 JSON). */
+  library?: string;
   visual?: boolean;
   profile?: "compact" | "import";
   text?: string;
   nativeOnly?: boolean;
 }
-export interface PatchOptions {
+export interface PatchOptions extends SyncOptions {
   layout?: boolean;
-  profile?: "compact";
 }
 export interface SyncOptions {
+  library?: string;
   profile?: "compact";
 }
 export interface Editor {

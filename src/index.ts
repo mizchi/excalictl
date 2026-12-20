@@ -7,6 +7,7 @@ import { check, checkFiles, checkItems, checkScene, decode, maxBytes, validText 
 import { diffScenes, mergeScenes } from "./merge.ts";
 export { diffScenes, mergeScenes };
 export { searchIcons } from "./icons.ts";
+export { searchLibrary } from "./library.ts";
 export { graphSource } from "./graph.ts";
 export { shapesToSvg, sceneToShapes, type Shape } from "./shapes.ts";
 export { defineDiagram, type DiagramNode, type DiagramSpec } from "./diagram.ts";
@@ -35,6 +36,7 @@ export type {
   Element,
   Fidelity,
   IconShape,
+  LibraryEntry,
   Operation,
   Quality,
   VisualReport,
@@ -69,7 +71,7 @@ export async function openEditor(): Promise<Editor> {
     await page.addScriptTag({ content: outputFiles[0].text });
     const convert: Editor["convert"] = async (
       source,
-      { text, profile, nativeOnly, visual }: ConvertOptions = {},
+      { text, profile, nativeOnly, visual, library }: ConvertOptions = {},
     ) => {
       check(Buffer.byteLength(source) <= maxBytes, "入力は 2 MiB までです");
       check(profile === undefined || ["compact", "import"].includes(profile), "未対応の profile");
@@ -109,12 +111,14 @@ export async function openEditor(): Promise<Editor> {
       if (parsed?.icons) {
         parsed = await page.evaluate((data) => sdk.expandIcons(data), {
           drawing: parsed,
-          assets: iconAssets(parsed.icons),
+          assets: iconAssets(parsed.icons, library),
         });
       }
       const files = scene?.files ?? parsed?.files ?? {};
+      const native = parsed?.instances?.flatMap((p) => p.elements) ?? [];
       if (parsed) {
-        checkItems(parsed.items);
+        if (native.length) checkItems(native, true);
+        checkItems([...parsed.items, ...native]);
         checkFiles(files, parsed.items);
       }
       if (text !== undefined) {
@@ -132,6 +136,7 @@ export async function openEditor(): Promise<Editor> {
           scene,
           visual,
           items: parsed?.items,
+          instances: parsed?.instances,
           files,
           change,
         },
@@ -170,8 +175,8 @@ export async function openEditor(): Promise<Editor> {
           "preview: 表示がシーンの再描画と異なります。表示だけの変更、余白や書式は失われます。埋め込みシーンを優先します",
         );
       }
-      if (scene) {
-        for (const original of scene.elements) {
+      if (scene || native.length) {
+        for (const original of scene?.elements ?? native) {
           if (
             change &&
             (change.id === original.id || change.id === original.containerId) &&
@@ -180,14 +185,27 @@ export async function openEditor(): Promise<Editor> {
             continue;
           const updated = exported.elements.find((e) => e.id === original.id);
           const changed = Object.keys(original).filter(
-            (key) => !isDeepStrictEqual(original[key], updated?.[key]),
+            // 新しいインスタンスには SDK が描画順と編集履歴を割り当てる。
+            (key) => {
+              if (!scene) {
+                if (["index", "version", "versionNonce", "updated"].includes(key)) return false;
+                if (
+                  updated &&
+                  (key === "width" || key === "height") &&
+                  Math.abs(original[key] - updated[key]) < 1e-6
+                )
+                  return false;
+              }
+              return !isDeepStrictEqual(original[key], updated?.[key]);
+            },
           );
           if (changed.length)
             warnings.push(original.id + ": SDK が次の属性を正規化しました " + changed.join(", "));
         }
       }
       if (parsed?.items) {
-        const expected = parsed.items.length + parsed.items.filter((e) => e.label).length;
+        const expected =
+          native.length + parsed.items.length + parsed.items.filter((e) => e.label).length;
         check(exported.elements.length === expected, "変換で要素数が変化しました");
         for (const item of parsed.items) {
           const e = exported.elements.find((v) => v.id === item.id);
@@ -215,7 +233,7 @@ export async function openEditor(): Promise<Editor> {
       const elements = exported.elements;
       const images = elements.filter((e) => e.type === "image").map((e) => e.id);
       const arrows = elements.filter((e) => e.type === "arrow");
-      const candidates: Item[] = parsed?.items ?? scene!.elements;
+      const candidates: Item[] = parsed ? [...parsed.items, ...native] : scene!.elements;
       const labels = candidates.filter((e) => e.type === "text" || e.label);
       const retained = labels.filter((item) => {
         const e = elements.find((e) => (item.label ? e.containerId === item.id : e.id === item.id));
@@ -258,7 +276,7 @@ export async function openEditor(): Promise<Editor> {
     const patch: Editor["patch"] = async (
       source,
       ops,
-      { layout = false, profile }: PatchOptions = {},
+      { layout = false, profile, library }: PatchOptions = {},
     ) => {
       validateOps(ops);
       check(Buffer.byteLength(source) <= maxBytes, "入力は 2 MiB までです");
@@ -276,7 +294,10 @@ export async function openEditor(): Promise<Editor> {
           compact: profile === "compact",
         });
         check(Buffer.byteLength(result.svg) <= maxBytes, "出力が 2 MiB を超えます");
-        if (profile) await convert(result.svg, { profile });
+        if (profile || library !== undefined) {
+          const validation = await convert(result.svg, { profile, library });
+          if (library !== undefined) result.warnings.push(...validation.warnings);
+        }
         return result;
       }
       check(!layout && !profile, "シーンの相対配置は patch の place を使ってください");
@@ -295,12 +316,12 @@ export async function openEditor(): Promise<Editor> {
       const { quality, warnings, fidelity, visual } = await convert(source, options);
       return { quality, warnings, fidelity, ...(visual && { visual }) };
     };
-    const sync: Editor["sync"] = async (source, edited, { profile }: SyncOptions = {}) => {
+    const sync: Editor["sync"] = async (source, edited, { profile, library }: SyncOptions = {}) => {
       check(
         !source.includes("payload-start") && source.trimStart().startsWith("<"),
         "原本の通常 SVG を指定してください",
       );
-      const base = await convert(source.replace(/^\uFEFF/, ""), { profile });
+      const base = await convert(source.replace(/^\uFEFF/, ""), { profile, library });
       const next = await convert(edited, { nativeOnly: true });
       const ops: Operation[] = [];
       const moved = new Set<string>();
@@ -316,12 +337,12 @@ export async function openEditor(): Promise<Editor> {
           ops.push(["text", old.containerId ?? old.id, cur.originalText]);
         }
       }
-      const result = await patch(source, ops, { profile });
+      const result = await patch(source, ops, { profile, library });
       check("boxes" in result, "原本の通常 SVG を指定してください");
       result.warnings.push(...next.warnings);
       // 原本への反映結果をもう一度変換する。再現できない変更を黙って落とさない。
       const actual = ops.length
-        ? await convert(result.svg.replace(/^\uFEFF/, ""), { profile })
+        ? await convert(result.svg.replace(/^\uFEFF/, ""), { profile, library })
         : base;
       const rerouted = new Set<string>();
       for (const { id, field, before, after } of diffScenes(

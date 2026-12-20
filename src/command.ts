@@ -2,8 +2,10 @@ import { parseArgs } from "node:util";
 import { check } from "./scene.ts";
 
 export const usage =
-  "icons QUERY | " +
-  "lint IN | validate IN | convert IN OUT [--plain] | edit IN OUT --text ID=TEXT | diff BASE NEXT | merge BASE LEFT RIGHT OUT | patch IN OPS.json OUT | layout IN OUT.svg | sync ORIGINAL.svg EDITED OUT.svg [--profile compact|import] [--strict]\n--visual: lint / validate / convert / edit で Excalidraw の描画結果を検査する";
+  "icons QUERY | icons [QUERY] --library FILE.excalidrawlib | " +
+  "lint IN | validate IN | convert IN OUT [--plain] | edit IN OUT --text ID=TEXT | diff BASE NEXT | merge BASE LEFT RIGHT OUT | patch IN OPS.json OUT | layout IN OUT.svg | sync ORIGINAL.svg EDITED OUT.svg [--profile compact|import] [--strict]\n" +
+  "--library FILE.excalidrawlib で SVG 原稿の lib:ID または lib:名前 を解決する\n" +
+  "--visual: lint / validate / convert / edit で Excalidraw の描画結果を検査する";
 
 const arity = {
   icons: 1,
@@ -31,16 +33,22 @@ export function parseCommand(args: string[]) {
       profile: { type: "string" },
       plain: { type: "boolean" },
       visual: { type: "boolean" },
+      library: { type: "string", multiple: true },
     },
   });
   const [command, ...paths] = positionals;
   if (values.help || command === "help") return;
   check(isCommand(command), command ? "未対応のコマンド " + command : usage);
-  check(command !== "icons" || Object.keys(values).length === 0, usage);
+  check(command !== "icons" || Object.keys(values).every((k) => k === "library"), usage);
   const editing = ["patch", "layout", "sync"].includes(command);
   const compare = command === "diff" || command === "merge";
+  const library = values.library?.[0];
   check(
-    paths.length === arity[command] &&
+    !values.library || (!compare && values.library.length === 1 && library && library !== "-"),
+    "--library にはローカルファイルを 1 つ指定してください。diff / merge では使えません",
+  );
+  check(
+    (paths.length === arity[command] || (command === "icons" && library && paths.length === 0)) &&
       paths.every(Boolean) &&
       !(compare && values.profile !== undefined) &&
       (command === "edit") === (values.text !== undefined),
@@ -76,6 +84,7 @@ export function parseCommand(args: string[]) {
     compare,
     text,
     profile,
+    library,
     strict: values.strict,
     plain: values.plain,
     visual: values.visual,

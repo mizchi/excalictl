@@ -53,8 +53,12 @@ export function parseXml(source: string) {
 export const ink = "#1e1e1e";
 export function checkIcon(name: string, size: number, stroke?: string) {
   requireValue(
-    typeof name === "string" && /^(lucide|logos):[a-z0-9][a-z0-9-]{0,100}$/.test(name),
-    "アイコン名は lucide:名前 または logos:名前",
+    typeof name === "string" &&
+      (/^(lucide|logos):[a-z0-9][a-z0-9-]{0,100}$/.test(name) ||
+        (/^lib:[\u0020-\ufffd]{1,2048}$/.test(name) &&
+          name.slice(4).trim() &&
+          name.isWellFormed())),
+    "アイコン名は lucide:名前、logos:名前 または lib:ID・名前",
   );
   requireValue(
     Number.isFinite(size) && size >= 8 && size <= 512,

@@ -92,6 +92,43 @@ async function startGui(t: TestContext) {
   };
 }
 
+test("ライブラリから複製した一方を GUI で動かし、素材内の接続を保持する", async (t) => {
+  const editor = await openEditor();
+  t.onTestFinished(() => editor.close());
+  const { elements } = await defineDiagram({
+    nodes: { a: { label: "API", x: 0, y: 0 }, b: { label: "DB", x: 240, y: 0 } },
+    edges: [["a", "b"]],
+  }).convert(editor);
+  const library = JSON.stringify({
+    type: "excalidrawlib",
+    version: 2,
+    libraryItems: [{ id: "flow", elements }],
+  });
+  const source = shapesToSvg([
+    { type: "icon", id: "one", name: "lib:flow", x: 0, y: 0, size: 408 },
+    { type: "icon", id: "two", name: "lib:flow", x: 480, y: 0, size: 408 },
+  ]);
+  const initial = await editor.convert(source, { library });
+  const mount = await startGui(t);
+  const page = await mount(initial.svg);
+  await page.waitForFunction(() => !!gui.element("one.a"));
+  const { x, y } = await page.evaluate(() => gui.center("one.a"));
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y - 60, { steps: 8 });
+  await page.mouse.up();
+  const saved = await page.evaluate(() => gui.save());
+  for (const input of [saved.svg, saved.json]) {
+    const after = await editor.convert(input, { nativeOnly: true });
+    assert.deepEqual(after.quality.connections, { retained: 2, total: 2 });
+    for (const e of initial.elements) {
+      const moved = after.elements.find((v) => v.id === e.id);
+      assert.equal(moved?.y, e.y - (e.id.startsWith("one.") ? 60 : 0), e.id);
+      assert.deepEqual(moved?.groupIds, e.groupIds);
+    }
+  }
+});
+
 test("型付き原稿 → Excalidraw GUI → JSON・埋め込み SVG → 型付き原稿の往復で接続と編集を保持する", async (t) => {
   const diagram = defineDiagram(data);
   const editor = await openEditor();

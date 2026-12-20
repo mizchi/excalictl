@@ -1,6 +1,6 @@
 // node examples/icons.ts — SVG 原稿からアイコン付きのスライド用素材を作る。
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { openEditor, shapesToSvg, type IconShape, type Shape } from "excalictl";
 
@@ -34,9 +34,9 @@ const shape = (id: string, x: number, y: number, name: IconShape["name"], size =
   return icon;
 };
 
-async function save(id: string, shapes: Shape[]) {
+async function save(id: string, shapes: Shape[], library?: string) {
   const source = shapesToSvg(shapes);
-  const r = await editor.convert(source, { visual: true });
+  const r = await editor.convert(source, { library, visual: true });
   assert.deepEqual(r.visual?.findings, []);
   const back = await editor.lint(r.svg, { nativeOnly: true, visual: true });
   assert.deepEqual(back.warnings, []);
@@ -52,43 +52,42 @@ async function save(id: string, shapes: Shape[]) {
   return r;
 }
 
+function node(id: string, name: IconShape["name"], label: string, x: number, y: number): Shape {
+  return {
+    type: "group",
+    id: id + "-group",
+    children: [
+      {
+        type: "rectangle",
+        id,
+        x,
+        y,
+        width: 194,
+        height: 190,
+        stroke: "#bdcce4",
+        fill: "#f5f8ff",
+      },
+      shape(id + "-symbol", x + 61, y + 28, name),
+      {
+        type: "text",
+        id: id + "-label",
+        x: x + 97,
+        y: y + 128,
+        text: label,
+        textAlign: "center",
+        fontSize: 26,
+        fill: ink,
+      },
+    ],
+  };
+}
 try {
-  const architecture: Shape[] = [];
-  const nodes = [
-    ["web", "lucide:monitor", "注文画面", 0, 125],
-    ["api", "lucide:server", "注文 API", 344, 125],
-    ["cache", "logos:redis", "Redis", 844, 0],
-    ["store", "logos:postgresql", "PostgreSQL", 844, 250],
-  ] as const;
-  for (const [id, name, label, x, y] of nodes) {
-    architecture.push({
-      type: "group",
-      id: id + "-group",
-      children: [
-        {
-          type: "rectangle",
-          id,
-          x,
-          y,
-          width: 194,
-          height: 190,
-          stroke: "#bdcce4",
-          fill: "#f5f8ff",
-        },
-        shape(id + "-symbol", x + 61, y + 28, name),
-        {
-          type: "text",
-          id: id + "-label",
-          x: x + 97,
-          y: y + 128,
-          text: label,
-          textAlign: "center",
-          fontSize: 26,
-          fill: ink,
-        },
-      ],
-    });
-  }
+  const architecture: Shape[] = [
+    node("web", "lucide:monitor", "注文画面", 0, 125),
+    node("api", "lucide:server", "注文 API", 344, 125),
+    node("cache", "logos:redis", "Redis", 844, 0),
+    node("store", "logos:postgresql", "PostgreSQL", 844, 250),
+  ];
   architecture.push(
     {
       type: "arrow",
@@ -188,6 +187,40 @@ try {
       libraryItems,
     }),
   );
+  // 同じ素材を ID と表示名で 1 回ずつ配置する。出力はライブラリなしで開ける。
+  const library = readFileSync(join(out, "lucide.excalidrawlib"), "utf8");
+  const replication = await save(
+    "replication",
+    [
+      node("writer", "lib:database", "プライマリ", 0, 0),
+      node("reader", "lib:lucide:database", "レプリカ", 460, 0),
+      {
+        type: "arrow",
+        id: "replicate",
+        edge: ["writer", "reader"],
+        points: [
+          [200, 95],
+          [454, 95],
+        ],
+        stroke: blue,
+        strokeWidth: 3,
+      },
+      {
+        type: "text",
+        id: "changes",
+        x: 327,
+        y: 46,
+        text: "変更を複製",
+        textAlign: "center",
+        fontSize: 24,
+        fill: blue,
+      },
+    ],
+    library,
+  );
+  assert.deepEqual(replication.quality.images, []);
+  assert.equal(replication.quality.editable, 12);
+  assert.equal(replication.quality.connections.retained, 1);
 } finally {
   await editor.close();
 }

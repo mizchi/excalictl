@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import type { IconifyJSON } from "@iconify-json/lucide";
-import type { IconAsset, IconPlacement } from "./types.ts";
+import type { IconAsset, IconPlacement, LibraryAsset } from "./types.ts";
+import { libraryAsset, readLibrary } from "./library.ts";
 import { check, validId } from "./scene.ts";
 import { checkIcon } from "./drawing.ts";
 
@@ -22,13 +23,21 @@ export function searchIcons(query: string) {
   );
 }
 
-export function iconAssets(refs: IconPlacement[]): IconAsset[] {
+export function iconAssets(refs: IconPlacement[], library?: string): (IconAsset | LibraryAsset)[] {
   check(refs.length <= 32, "アイコンは 32 個までです");
+  const entries = library === undefined ? undefined : readLibrary(library);
+  let count = 0;
   const ids = new Set<string>();
   return refs.map(({ name, id, size, stroke }) => {
     check(validId(id) && !ids.has(id), id + ": アイコン ID が不正または重複しています");
     ids.add(id);
     checkIcon(name, size, stroke);
+    if (name.startsWith("lib:")) {
+      const asset = libraryAsset(entries, name);
+      count += asset.elements.length;
+      check(count <= 500, "ライブラリの要素数は合計 500 までです");
+      return asset;
+    }
     const [set, key] = name.split(":");
     const pack = catalog(set);
     const alias = pack.aliases?.[key];

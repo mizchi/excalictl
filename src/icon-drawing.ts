@@ -1,4 +1,12 @@
-import type { Drawing, IconAsset, IconPlacement, Item } from "./types.ts";
+import type {
+  Drawing,
+  Element,
+  IconAsset,
+  IconPlacement,
+  Item,
+  LibraryAsset,
+  SceneSdk,
+} from "./types.ts";
 import { requireValue as check, ink, parseXml } from "./drawing.ts";
 import { subpaths } from "./path.ts";
 import { readSvg } from "./svg.ts";
@@ -118,19 +126,76 @@ async function logo(
   };
 }
 
+declare const sdk: SceneSdk;
+
+function place(ref: IconPlacement, asset: LibraryAsset, warnings: string[]): Element[] {
+  const [left, top, right, bottom] = sdk.getCommonBounds(asset.elements);
+  const width = right - left,
+    height = bottom - top;
+  const scale = ref.size / Math.max(width, height);
+  check(Number.isFinite(scale) && scale > 0, ref.name + ": 素材の寸法が不正です");
+  const prefix = (id: string) => ref.id + "." + id;
+  warnings.push(...asset.warnings.map((w) => ref.id + ": " + w));
+  return asset.elements.map((original) => {
+    const e = structuredClone(original);
+    e.id = prefix(e.id);
+    e.index = null;
+    e.groupIds = [...e.groupIds.map(prefix), ref.id, ...ref.groups];
+    e.x = ref.x + (ref.size - width * scale) / 2 + (e.x - left) * scale;
+    e.y = ref.y + (ref.size - height * scale) / 2 + (e.y - top) * scale;
+    e.width *= scale;
+    e.height *= scale;
+    e.strokeWidth = (e.strokeWidth ?? 1) * scale;
+    if (e.fontSize) e.fontSize *= scale;
+    if (e.roundness?.value) e.roundness.value *= scale;
+    if (e.points) e.points = e.points.map(([x, y]) => [x * scale, y * scale]);
+    if (e.customData && scale !== 1) {
+      delete e.customData;
+      warnings.push(e.id + ": 拡縮後は頂点を保持し、元の SVG 曲線データは失われます");
+    }
+    if (e.containerId) e.containerId = prefix(e.containerId);
+    for (const b of (e.boundElements ??= [])) b.id = prefix(b.id);
+    for (const b of [e.startBinding, e.endBinding]) {
+      if (!b) continue;
+      b.elementId = prefix(b.elementId);
+      b.gap *= scale;
+    }
+    return e;
+  });
+}
+
 export async function expandIcons({
   drawing,
   assets,
 }: {
   drawing: Drawing;
-  assets: IconAsset[];
+  assets: (IconAsset | LibraryAsset)[];
 }): Promise<Drawing> {
   const { items, files, warnings, icons = [] } = drawing;
   const used = new Set(items.flatMap((e) => (e.label ? [e.id, e.id + ".label"] : [e.id])));
+  const groups = new Set([
+    ...items.flatMap((e) => e.groupIds ?? []),
+    ...icons.flatMap((ref) => ref.groups),
+  ]);
+  for (const { id } of icons) {
+    check(!groups.has(id), id + ": グループ ID が重複しています");
+    groups.add(id);
+  }
   let offset = 0;
   for (const [i, ref] of icons.entries()) {
     check(!used.has(ref.id), ref.id + ": アイコン ID が図形と重複しています");
     const asset = assets[i];
+    if ("elements" in asset) {
+      const elements = place(ref, asset, warnings);
+      // 原稿の別の配置と同じグループになると、GUI で一緒に動いてしまう。
+      for (const id of new Set(asset.elements.flatMap((e) => e.groupIds))) {
+        const group = ref.id + "." + id;
+        check(!groups.has(group), group + ": 素材内のグループ ID が重複しています");
+        groups.add(group);
+      }
+      (drawing.instances ??= []).push({ index: ref.index + offset, elements });
+      continue;
+    }
     const scale = ref.size / Math.max(asset.width, asset.height);
     const label = ref.id + ": " + ref.name;
     let parts: Item[];

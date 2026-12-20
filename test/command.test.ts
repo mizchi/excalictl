@@ -1,5 +1,27 @@
 import { test, expect } from "vite-plus/test";
-import { parseCommand } from "../src/command.ts";
+import { parseCommand, usage } from "../src/command.ts";
+
+test("ライブラリの全件表示・検索と SVG の参照にローカルファイルを一つ指定できる", () => {
+  const flags = ["--library", "set.excalidrawlib"];
+  expect(usage).toMatch(/--library .*lib:ID/);
+  expect(usage).toContain("--visual");
+  expect(() => parseCommand(["lint", "a", ...flags, ...flags])).toThrow(/--library/);
+  expect(parseCommand(["icons", ...flags])).toMatchObject({ library: flags[1], paths: [] });
+  expect(parseCommand(["icons", "abc", ...flags])).toMatchObject({
+    library: flags[1],
+    paths: ["abc"],
+  });
+  expect(parseCommand(["convert", "-", "out.svg", ...flags])?.library).toBe(flags[1]);
+  for (const args of [
+    ["lint", ...flags],
+    ["icons", "a", "b", ...flags],
+    ["icons", ...flags, "--visual"],
+    ["icons", "--library", ""],
+    ["lint", "a", "--library", "-"],
+    ["diff", "a", "b", ...flags],
+  ])
+    expect(() => parseCommand(args)).toThrow();
+});
 
 test("標準入力と出力先を区別し、コマンド固有の引数を渡す", () => {
   expect(parseCommand(["help"])).toBeUndefined();
