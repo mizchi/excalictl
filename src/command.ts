@@ -2,9 +2,11 @@ import { parseArgs } from "node:util";
 import { check } from "./scene.ts";
 
 export const usage =
+  "icons QUERY | " +
   "lint IN | validate IN | convert IN OUT [--plain] | edit IN OUT --text ID=TEXT | diff BASE NEXT | merge BASE LEFT RIGHT OUT | patch IN OPS.json OUT | layout IN OUT.svg | sync ORIGINAL.svg EDITED OUT.svg [--profile compact|import] [--strict]\n--visual: lint / validate / convert / edit で Excalidraw の描画結果を検査する";
 
 const arity = {
+  icons: 1,
   lint: 1,
   validate: 1,
   convert: 2,
@@ -34,6 +36,7 @@ export function parseCommand(args: string[]) {
   const [command, ...paths] = positionals;
   if (values.help || command === "help") return;
   check(isCommand(command), command ? "未対応のコマンド " + command : usage);
+  check(command !== "icons" || Object.keys(values).length === 0, usage);
   const editing = ["patch", "layout", "sync"].includes(command);
   const compare = command === "diff" || command === "merge";
   check(

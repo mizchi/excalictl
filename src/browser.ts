@@ -5,6 +5,7 @@ import { rename } from "./patch-scene.ts";
 import { inspectVisual } from "./visual.ts";
 
 export { parseProfile } from "./profiles.ts";
+export { expandIcons } from "./icon-drawing.ts";
 export { patchScene } from "./patch-scene.ts";
 export { patchSvg, resolveLayout } from "./patch-svg.ts";
 export { readSvg } from "./svg.ts";

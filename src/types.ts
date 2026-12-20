@@ -78,7 +78,29 @@ export interface Item extends StrokeData {
   fileId?: string;
   status?: "saved";
 }
+export type IconShape = { type: "icon"; id: string; x: number; y: number; size?: number } & (
+  | { name: `lucide:${string}`; stroke?: string }
+  | { name: `logos:${string}`; stroke?: never }
+);
+export interface IconPlacement {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  size: number;
+  stroke?: string;
+  index: number;
+  groups: string[];
+}
+export interface IconAsset {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  body: string;
+}
 export interface Drawing {
+  icons?: IconPlacement[];
   rasterized?: boolean;
   items: Item[];
   files: Record<string, PngFile>;

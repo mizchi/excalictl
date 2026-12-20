@@ -1,10 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
 import { build } from "esbuild";
 import { chromium } from "playwright";
+import { iconAssets } from "./icons.ts";
 import { check, checkFiles, checkItems, checkScene, decode, maxBytes, validText } from "./scene.ts";
 
 import { diffScenes, mergeScenes } from "./merge.ts";
 export { diffScenes, mergeScenes };
+export { searchIcons } from "./icons.ts";
 export { graphSource } from "./graph.ts";
 export { shapesToSvg, sceneToShapes, type Shape } from "./shapes.ts";
 export { defineDiagram, type DiagramNode, type DiagramSpec } from "./diagram.ts";
@@ -32,6 +34,7 @@ export type {
   Editor,
   Element,
   Fidelity,
+  IconShape,
   Operation,
   Quality,
   VisualReport,
@@ -103,6 +106,12 @@ export async function openEditor(): Promise<Editor> {
         } else parsed = svg;
       }
       check(!nativeOnly || scene, "シーン入り SVG または .excalidraw が必要です");
+      if (parsed?.icons) {
+        parsed = await page.evaluate((data) => sdk.expandIcons(data), {
+          drawing: parsed,
+          assets: iconAssets(parsed.icons),
+        });
+      }
       const files = scene?.files ?? parsed?.files ?? {};
       if (parsed) {
         checkItems(parsed.items);

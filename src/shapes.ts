@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Box, Element, Scene, Point } from "./types.ts";
-import { ink } from "./drawing.ts";
+import type { Box, Element, Scene, Point, IconShape } from "./types.ts";
+import { ink, checkIcon } from "./drawing.ts";
 import { escapeXml } from "./xml.ts";
 import {
   check,
@@ -35,6 +35,7 @@ interface Caption {
   fontSize?: number;
 }
 export type Shape =
+  | IconShape
   | (PaintedBox & { type: "rectangle"; label?: Caption })
   | (PaintedBox & { type: "ellipse" | "diamond" })
   | (Paint & { type: "polygon" | "line"; points: readonly Vertex[] })
@@ -66,6 +67,7 @@ export type Shape =
 const paintAttrs = "stroke strokeWidth fill opacity strokeStyle";
 const boxAttrs = "x y width height rotation " + paintAttrs;
 const attrs: Record<Shape["type"], string> = {
+  icon: "x y name size stroke",
   rectangle: boxAttrs + " label",
   ellipse: boxAttrs,
   diamond: boxAttrs,
@@ -153,6 +155,14 @@ export function shapesToSvg(shapes: readonly Shape[]): string {
     if (s.type === "group") {
       check(Array.isArray(s.children) && s.children.length > 0, id + ": 空のグループです");
       return `<g ${key} data-group="true">${s.children.map((child) => emit(child, depth + 1)).join("")}</g>`;
+    }
+    if (s.type === "icon") {
+      const { x, y, name, size = 48, stroke } = s;
+      check(id.length <= 100, id + ": アイコン ID が長すぎます");
+      checkIcon(name, size, stroke);
+      include(x, y);
+      include(x + size, y + size);
+      return `<use ${key} data-icon="${name}" x="${x}" y="${y}" data-size="${size}"${stroke ? ' stroke="' + stroke + '"' : ""}/>`;
     }
     let rotation = "";
     if ("width" in s) {

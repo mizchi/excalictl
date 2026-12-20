@@ -3,6 +3,20 @@ import { parseCommand } from "../src/command.ts";
 
 test("標準入力と出力先を区別し、コマンド固有の引数を渡す", () => {
   expect(parseCommand(["help"])).toBeUndefined();
+  expect(parseCommand(["icons", "database"])).toMatchObject({
+    command: "icons",
+    paths: ["database"],
+  });
+  expect(() => parseCommand(["icons"])).toThrow(/icons QUERY/);
+  expect(() => parseCommand(["icons", "a", "b"])).toThrow();
+  for (const flags of [
+    ["--visual"],
+    ["--strict"],
+    ["--profile", "compact"],
+    ["--plain"],
+    ["--text", "id=test"],
+  ])
+    expect(() => parseCommand(["icons", "cache", ...flags])).toThrow();
   expect(parseCommand(["convert", "--help"])).toBeUndefined();
   for (const command of ["validate", "lint"])
     expect(parseCommand([command, "-", "--profile", "compact", "--strict"])).toMatchObject({

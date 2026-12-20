@@ -12,6 +12,9 @@ visual: build
 slides: build
     node examples/build-slides.ts
 
+icons: build
+    node examples/icons.ts
+
 check:
     pnpm run check
 

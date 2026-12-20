@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { parseCommand, usage, type Command } from "./command.ts";
+import { searchIcons } from "./icons.ts";
 import { pathToFileURL } from "node:url";
 import type { Scene, SourceResult, Result, Operation, Box, Change, Element } from "./types.ts";
 import { check, maxBytes } from "./scene.ts";
@@ -23,10 +24,11 @@ type ErrorCode =
   | "OUTPUT";
 
 type Summary =
+  | { command: "icons"; icons: string[] }
   | { command: "diff"; changes: Change[] }
   | { command: "patch" | "layout" | "sync"; out: string; boxes: Box[]; ops?: Operation[] }
   | {
-      command: Exclude<Command, "diff" | "sync">;
+      command: Exclude<Command, "diff" | "sync" | "icons">;
       out?: string;
       fidelity: Result["fidelity"];
       quality: Result["quality"];
@@ -76,6 +78,7 @@ async function execute(args: string[], call: Invocation): Promise<Summary | unde
   }
   const { command, paths, out, graph, editing, compare, profile, text } = parsed;
   call.command = command;
+  if (command === "icons") return { command, icons: searchIcons(paths[0]) };
   call.stage = "INPUT";
   const sources: string[] = [];
   for (const [i, path] of paths.entries()) sources.push(await readInput(path, editing && i === 0));

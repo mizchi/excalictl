@@ -22,7 +22,7 @@ excalictl --help
 
 以降の例はこのシェルで実行する。別プロセスから呼ぶ場合は `./node_modules/.bin/excalictl` を指定できる。`--ignore-scripts` は今回のインストールでスクリプトの実行を省く。`esbuild` は OS 別のバイナリを使う。
 
-> npm の `0.1.0` は `--visual` に未対応。描画検査を試すには[開発と検証](#開発と検証)の手順で `just setup` を実行し、リポジトリのルートで以下の `excalictl` を `just cli` に置き換える。
+> npm の `0.1.0` は `--visual` と名前付きアイコンに未対応。試すには[開発と検証](#開発と検証)の手順で `just setup` を実行し、リポジトリのルートで以下の `excalictl` を `just cli` に置き換える。
 
 ## AI への指示例
 
@@ -79,6 +79,7 @@ excalictl sync cached.compact.svg edited.excalidraw updated.compact.svg --profil
 
 | 操作                               | 振る舞い                                                                                                         |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `icons QUERY`                      | 同梱のセットから名前を部分一致で検索し、`icons` に候補を返す。Chromium は起動しない                              |
 | `lint IN` または `validate IN`     | 変換と SDK での読み戻しを行い、文字・両端の接続・画像・警告と ID を JSON で返す                                  |
 | `convert IN OUT`                   | シーン入り SVG か Excalidraw JSON を作る。単純な有向グラフは .mmd / .d2 への書き出しも可能。配置や書式は失われる |
 | `convert IN OUT.svg --plain`       | 埋め込みシーンのない SVG に戻し、再び変換できることを確かめてから保存する                                        |
@@ -182,6 +183,31 @@ excalictl convert node_modules/excalictl/examples/patterns/decision.svg decision
 | ![個別に編集できる配線](examples/patterns/circuit.svg)       | ![回転した矩形と署名](examples/patterns/cards.svg)            |
 
 分岐図の矢印は接続先を動かすと追従する。シーケンス図の矢印は時系列の位置を保つ独立した線。グラフは図形として編集できる。数値を変えたときの自動再計算は行わない。
+
+### アイコンを名前で配置する
+
+`excalictl icons database` で候補を検索する。通常の SVG 原稿と `--profile compact` では、空の `use` に `data-icon` を指定できる。名前は excalictl が変換時にローカルで解決する。スライドに貼るのは変換後の SVG。
+
+```xml
+<svg xmlns="http://www.w3.org/2000/svg">
+  <use id="db" data-icon="lucide:database" x="20" y="20" data-size="64" stroke="#194acb"/>
+  <use id="cache" data-icon="logos:redis" x="160" y="20" data-size="64"/>
+</svg>
+```
+
+```sh
+excalictl lint icons.source.svg --visual
+# 曲線の近似とロゴの PNG 化を許容できる場合に保存する
+excalictl convert icons.source.svg icons.svg --visual
+excalictl lint icons.svg --visual --strict
+```
+
+- `id` は原稿内で一意にする。`x` と `y` は正方形の左上、`data-size` は一辺の長さ（既定 48、8〜512 px）。縦横比を保って中央に置く。1 原稿 32 個まで。外部 URL は指定できない。
+- [Lucide](https://github.com/lucide-icons/lucide) は線や楕円などのグループとして編集できる。`stroke` で単色を指定する。曲線、線端、角丸は近似する。[ライセンス](examples/LUCIDE-LICENSE.txt)を同梱。
+- [SVG Logos](https://github.com/gilbarbara/logos) は色を保って PNG として埋め込む。位置や大きさを変更できる。内部のパスの編集はできない。空の画像になるロゴは拒否する。ロゴは各製品の商標に注意して使う。
+- どちらも名前の参照は原稿に残り、出力は自己完結する。変換時に警告するので `--strict` は保存前に止まる。名前で差し替える場合は原稿を残しておく。
+
+TypeScript では `searchIcons("database")` と `{ type: "icon", id: "db", name: "lucide:database", x: 20, y: 20, size: 64 }` を使える。[作例](examples/icons.ts)を `just icons` で実行すると、`test-results/icons/` に構成図と Lucide 16 種を生成する。`lucide.excalidrawlib` は Excalidraw のライブラリに読み込める。任意のライブラリを excalictl に登録する機能はない。
 
 ### スライドに埋め込む
 

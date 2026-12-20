@@ -20,6 +20,12 @@ function run(args: string[], input = "") {
   return { report, stderr };
 }
 
+test("図の原稿なしで利用可能なアイコン名を検索する", () => {
+  expect(run(["icons", "DATABASE"]).report.icons).toContain("lucide:database");
+  expect(run(["icons", "logos:redis"]).report.icons).toContain("logos:redis");
+  expect(run(["icons", "no-such-name"]).report.icons).toEqual([]);
+});
+
 test("標準入力を検査し、ファイルを作らずに編集可能な要素と ID を返す", () => {
   const { report } = run(["lint", "-"], source);
   expect(report).not.toHaveProperty("visual");
@@ -31,6 +37,18 @@ test("標準入力を検査し、ファイルを作らずに編集可能な要�
     quality: { editable: 1, total: 1 },
     elements: [{ id: "box", type: "rectangle" }],
   });
+});
+
+test("名前付きのアイコンを標準入力から解決し、strict では PNG 化前に保存を止める", (t) => {
+  const dir = mkdtempSync(resolve(tmpdir(), "excalictl-icon-"));
+  t.onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const out = resolve(dir, "icon.svg");
+  const input =
+    '<svg xmlns="http://www.w3.org/2000/svg"><use id="db" x="0" y="0" data-icon="logos:postgresql"/></svg>';
+  const { report } = run(["convert", "-", out, "--strict"], input);
+  expect(report.error.code).toBe("STRICT");
+  expect(report.warnings.join()).toMatch(/logos:postgresql.*PNG/);
+  expect(existsSync(out)).toBe(false);
 });
 
 test("描画後の文字の衝突を報告し、strict では図を保存しない", (t) => {

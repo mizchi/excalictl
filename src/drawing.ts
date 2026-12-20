@@ -1,4 +1,4 @@
-import type { Point, Label, Item, Box, SceneSdk } from "./types.ts";
+import type { Point, Label, Item, Box, SceneSdk, IconPlacement } from "./types.ts";
 export function requireValue(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Error(message);
 }
@@ -51,6 +51,50 @@ export function parseXml(source: string) {
 }
 
 export const ink = "#1e1e1e";
+export function checkIcon(name: string, size: number, stroke?: string) {
+  requireValue(
+    typeof name === "string" && /^(lucide|logos):[a-z0-9][a-z0-9-]{0,100}$/.test(name),
+    "アイコン名は lucide:名前 または logos:名前",
+  );
+  requireValue(
+    Number.isFinite(size) && size >= 8 && size <= 512,
+    "アイコンのサイズは 8〜512 px です",
+  );
+  requireValue(
+    stroke === undefined ||
+      (name.startsWith("lucide:") && /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(stroke)),
+    "stroke は Lucide の単色指定のみです",
+  );
+}
+
+export function readIcon(el: Element, index: number, dx = 0, dy = 0): IconPlacement {
+  requireValue(
+    el.localName === "use" && !el.childNodes.length && /^[\w.-]{1,100}$/.test(el.id),
+    "アイコンには空の use と一意の ID が必要です",
+  );
+  for (const a of el.attributes)
+    requireValue(
+      ["id", "data-icon", "data-size", "x", "y", "stroke"].includes(a.name),
+      el.id + ": 未対応のアイコン属性 " + a.name,
+    );
+  const name = el.getAttribute("data-icon")!;
+  const size = number(el.getAttribute("data-size") ?? "48");
+  const stroke = el.getAttribute("stroke") ?? undefined;
+  checkIcon(name, size, stroke);
+  const groups: string[] = [];
+  for (let g = el.parentElement; g; g = g.parentElement)
+    if (g.hasAttribute("data-group")) groups.push(g.id);
+  return {
+    id: el.id,
+    name,
+    size,
+    stroke,
+    index,
+    groups,
+    x: dx + attr(el, "x"),
+    y: dy + attr(el, "y"),
+  };
+}
 export const label = (text: string, fontSize = 20): Label => ({
   text,
   fontSize,
